@@ -19,6 +19,22 @@ cleanyourtv covers Android and Google TVs. CleanYourRoku takes the same idea to 
 | Midjourney | Artwork |
 | ChatGPT image generation | Artwork |
 | Figma | Designing the home screen layout and banner |
+| [Inter](https://github.com/rsms/inter) | Launcher and dashboard font (SIL Open Font License 1.1; licence in `fonts/`) |
+| [Open-Meteo](https://open-meteo.com), Polymarket, Yahoo Finance, CNBC, Coinbase, NPR, Block Club Chicago, TechCrunch, The Verge, Ars Technica, Hacker News, alternative.me, ESPN, Chicago Bears, Claude/OpenAI/GitHub status pages, LiteLLM price list (AI cost) | Public data shown on the dashboard |
+
+### Chicago footage
+
+The moving skyline (`scripts/make_skyline.py`) and the two still pictures in `images/weather/` are cut from these clips, slowed down, colour graded and given added weather.
+
+| Clip | By | License |
+| --- | --- | --- |
+| [Every Angle of Downtown Chicago Captured by Drone!](https://commons.wikimedia.org/wiki/File:EVERY_ANGLE_OF_DOWNTOWN_CHICAGO_CAPTURED_BY_DRONE!.webm) | Life with Neil | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+| [Chicago Birdview](https://commons.wikimedia.org/wiki/File:Chicago_Birdview.webm) | Anton Koldaev | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
+| [Chicago Day and Night](https://commons.wikimedia.org/wiki/File:Chicago_Day_and_Night.webm) | eli noto | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+| [Aerial views at night of Downtown Chicago](https://commons.wikimedia.org/wiki/File:Aerial_views_at_night_of_Downtown_Chicago,_Illinois,_USA.webm) and [at sunrise](https://commons.wikimedia.org/wiki/File:Aerial_views_at_sunrise_of_Chicago,_Illinois,_USA.webm) | the Dronalist | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+| Clips [1773](https://mixkit.co/free-stock-video/chicago/) and 46192 | Mixkit | Mixkit Free License |
+
+Videos that use the CC BY-SA clip carry the same license if you share them.
 
 AI tools helped build this project. The decisions about what it does, and what ends up on your screen, were made by a person. See [ABOUT.md](ABOUT.md) for how that worked.
 

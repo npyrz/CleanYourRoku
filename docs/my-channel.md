@@ -90,7 +90,7 @@ Roku recommends packages under 4 MB, and big images are what push you over. (It'
 - **About photo:** about **600×600** JPEG.
 - **Delete images you don't use.** Everything in `images/` goes into the zip unless the build command leaves it out.
 
-Check the size after building: `ls -lh cleanyourroku.zip`.
+Check the size after building: `ls -lh build/cleanyourroku.zip`.
 
 **Before you add photos,** check the backgrounds for anything personal (addresses, badges, screens) and strip location data (re-exporting or screenshotting a photo usually drops it). [CONTRIBUTING.md](../CONTRIBUTING.md) has more on photo privacy.
 

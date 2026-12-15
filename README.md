@@ -1,5 +1,14 @@
 # CleanYourRoku
 
+> **This is a fork of [UXDreamer/CleanYourRoku](https://github.com/UXDreamer/CleanYourRoku)** with a live dashboard added. The guides and the original launcher are UX Dreamer's work. What's different here:
+>
+> - **Moving Chicago skyline** behind Home that follows the real weather and time of day
+> - **Full-screen dashboard** for when nothing is playing: stocks, crypto, live scores, market, AI, tech and sports news, weather, Polymarket, and how much of your Claude and Codex plans is left
+> - **Frosted-glass look** for Home, the dashboard and Settings, with an optional news ticker
+> - **A small relay** that runs on any always-on computer at home and feeds the TV. Keys stay in a git-ignored `.env`
+>
+> Setup is in [docs/live-panel.md](docs/live-panel.md). Tested on one onn. Roku TV. Screenshots and the "New in v1.1" list below show the original.
+
 **Debloat your Roku TV over Wi-Fi and get an Apple TV-style home.**
 
 ![The CleanYourRoku launcher v1.1: rounded app tiles over a movie theater background, a clock and date in the top right, and Music and Video buttons on the left](site/images/launcher-v1-1.jpg)
@@ -146,11 +155,11 @@ If you get a 403 error, see the [FAQ](docs/faq.md#i-get-a-403-error).
 From the repo folder:
 
 ```bash
-zip -r cleanyourroku.zip manifest source components mychannel.json images \
-  -x "*.DS_Store" "images/roku-*" "images/dreamer-tv-*" "images/phone-remote.png"
+pip3 install pillow   # once
+python3 scripts/build_zip.py
 ```
 
-Why this command: it packs only the app, with `manifest` at the top level of the zip, where the Roku needs it. Don't right-click and compress the whole folder. The install will fail.
+Why this script: it packs only the app, with `manifest` at the top level of the zip, where the Roku needs it, and writes it to `build/cleanyourroku.zip`. Don't right-click and compress the whole folder. The install will fail.
 
 Using Jellyfin? Build with [these steps](docs/jellyfin.md#3-build-with-your-real-values) instead.
 
@@ -158,7 +167,7 @@ Using Jellyfin? Build with [these steps](docs/jellyfin.md#3-build-with-your-real
 
 1. On your computer, go to `http://<ROKU_IP>` and log in with username `rokudev` and the password you set.
 2. **Delete:** if an app is already installed, delete it first.
-3. **Upload:** choose `cleanyourroku.zip`.
+3. **Upload:** choose `build/cleanyourroku.zip`.
 4. **Install:** click Install. The launcher opens on your TV.
 
 Repeat Steps 4 and 5 whenever you change something. Why delete first: Roku allows one sideloaded app at a time, and replacing it in place doesn't always pick up every change.

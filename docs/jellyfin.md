@@ -58,8 +58,7 @@ export JELLYFIN_USER_ID="<YOUR_JELLYFIN_USER_ID>"
 Build the zip as usual, then swap in filled-in copies of `mychannel.json` and `source/jellyfin.json`:
 
 ```bash
-zip -r cleanyourroku.zip manifest source components mychannel.json images \
-  -x "*.DS_Store" "images/roku-*" "images/dreamer-tv-*" "images/phone-remote.png"
+python3 scripts/build_zip.py
 
 mkdir -p build/source
 fill() {
@@ -70,7 +69,7 @@ fill() {
 }
 fill mychannel.json
 fill source/jellyfin.json
-(cd build && zip ../cleanyourroku.zip mychannel.json source/jellyfin.json)
+(cd build && zip cleanyourroku.zip mychannel.json source/jellyfin.json)
 ```
 
 Then install it with [Delete → Upload → Install](roku-setup.md#4-install-the-delete--upload--install-routine).

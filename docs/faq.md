@@ -47,7 +47,7 @@ If the *install page* (`http://<ROKU_IP>`) rejects you instead, that's usually a
 
 ## Where does Back take me? And why does Home skip the launcher?
 
-**Back returns to the launcher.** When you open an app from CleanYourRoku and press Back inside it, you land on the launcher again.
+**Back returns to the launcher.** When you open an app from CleanYourRoku and press Back inside it, you land on the launcher again. That is how it went on the streaming player this was first built on. On an onn. Roku TV with Roku OS 16, leaving an app went to Roku's home instead, so there you open the launcher again.
 
 **Home always goes to Roku's home.** The Home button on your remote belongs to Roku, and a sideloaded app can't change where it goes.
 

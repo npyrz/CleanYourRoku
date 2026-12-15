@@ -1,0 +1,140 @@
+# Dashboard, ticker and moving skyline
+
+## On the TV
+
+**Home** is your apps over a moving Chicago skyline that follows the real weather: sun, cloud, rain, snow, fog or storms, by day, at golden hour or at night.
+
+**The dashboard** is for when nothing is playing. It fills the screen with frosted-glass cards:
+
+- Weather in Chicago, with the next few hours and days
+- AI usage: how much of your Claude and Codex plans is left (5 hours and week), plus tokens and cost for Claude Code, Codex and others
+- Live scores and upcoming games, Chicago teams first
+- Two news cards that rotate market, AI, tech, sports, Chicago, world and Hacker News stories, with pictures
+- Stocks with the day's chart, taking turns with crypto and the Fear & Greed index
+- Polymarket: your open bets, taking turns with live NFL, NBA, NHL and crypto odds
+- Small lights in the header for Claude, OpenAI and GitHub outages
+
+| To do this | Press |
+|---|---|
+| Open the dashboard | **Play**, or **Up** to the top bar and **OK** on Dashboard. It also opens by itself after 2 minutes idle on Home |
+| Close it | **Back** or **Play** |
+| Open Settings | **Up** to the top bar, then **OK** on Settings |
+| Set a sleep timer, change the picture | **\*** opens the TV's own menu. Roku TVs keep that button for themselves while a video plays, and the skyline is a video |
+
+In **Settings** you can stop the dashboard from opening by itself, and choose how the small ticker on Home looks (**Bottom**, **Side** or **Off**) and which feeds it shows. The launcher remembers your choices.
+
+To leave the dashboard up all day, two TV settings matter. **Settings > Network > Bandwidth saver** stops video after 4 hours without the remote, and **Settings > System > Power > Auto power savings** can turn the TV off. Wording varies by model.
+
+**Why it works this way:** Roku only lets an app draw over video it plays itself, so all of this lives inside CleanYourRoku. Netflix, YouTube and other apps run on their own screens.
+
+## Feed relay
+
+A small relay on any always-on computer at home (a spare laptop is ideal) fetches the feeds, makes the pictures small enough for the TV, and streams the skyline video. The Roku fetches the weather itself from Open-Meteo, so if the relay is off you still get your apps, the weather and a still picture of the city.
+
+| Feed | Source | Refresh |
+|---|---|---|
+| AI usage | Claude and Codex allowance (5-hour and weekly) as last checked by T3 Code; tokens and cost per provider today, last 7 days and 30-day cost. Claude Code and Codex are read straight from their session logs and priced with [LiteLLM's price list](https://github.com/BerriAI/litellm) (the same one T3 Code uses); OpenCode and Antigravity come from T3 Code's usage records | 1 min |
+| Stocks | Yahoo Finance (quotes may be delayed) | 2 min |
+| Crypto | Coinbase Exchange, 24h change | 90 s |
+| Fear & Greed | alternative.me | 30 min |
+| Scores | ESPN's public scoreboard: NFL, NBA, NHL, plus Chicago-area college games | 1 min * |
+| Live odds | Polymarket events for each category | 3 min * |
+| My Polymarket | Polymarket US API with your key, or Polymarket Data API v2 for a polymarket.com wallet; read-only | 2 min * |
+| Market news | CNBC, and Yahoo Finance stories about the stocks you picked | 5 min |
+| AI news | TechCrunch AI | 10 min |
+| Tech news | The Verge, Ars Technica, CNBC Tech | 10 min |
+| Sports news | ESPN, Chicago Bears | 10 min |
+| World / Chicago | NPR / Block Club Chicago | 5 min / 10 min |
+| Hacker News | Front page | 10 min * |
+| Service status | Claude, OpenAI and GitHub status pages | 5 min |
+
+\* Paused while the TV isn't asking for data.
+
+### Run the relay
+
+It needs Python 3.11 or later and `pip3 install pillow cryptography tzdata`:
+
+```bash
+python3 scripts/live_panel.py --config build/live-panel.local.json
+```
+
+Copy `scripts/`, your `.env` and `build/video/` to the computer that will run it. Then make it start by itself. On Windows, use Task Scheduler: run `pythonw.exe` with the command above **at startup**, **whether the user is logged on or not**, and restart on failure. Started that way it writes to `build/live-panel.log`.
+
+- **Reserve the addresses.** In your router, give the relay computer and the Roku fixed addresses. If either changes, the TV can't find the relay.
+- **Open one port, for one device.** Add a firewall rule for the relay's port (8769) that only allows the Roku's address. The relay also refuses anyone but the Roku, its own computer and your Tailscale network, and every request needs the token.
+
+### The skyline video
+
+Roku can't blur what's behind a card, so the frosted glass is baked into the video: each scene comes in a Home version and a dashboard version. `scripts/make_skyline.py` renders them from a folder of clips (about 700 MB for all 28) into `build/video/`, which git ignores. [CREDITS.md](../CREDITS.md) lists the footage. If you move a card in `components/HomeScene.xml` or `components/Dashboard.xml`, change the matching box in the script and render again.
+
+A loop is about a minute long. Roku players stop with an error when a playlist jumps back to its start, so `scripts/sky_loop.py` moves the clocks inside the video forward on each pass. The TV sees one 12-hour film. Without any videos, the launcher shows a still picture with rain, snow or fog drawn on top.
+
+To see a scene without waiting for the weather, open `http://<ROKU_IP>:8060/launch/dev?weather=snow&day=0` as a POST request (for example `curl -d "" "..."`).
+
+### Secrets live in `.env`
+
+Every secret and local address comes from environment variables. Copy `.env.example` to `.env` at the top of the repo and fill it in; git ignores `.env`, so it never reaches a commit or a fork. A real Windows environment variable with the same name wins over the file.
+
+| Variable | What it is |
+|---|---|
+| `ROKU_IP`, `LIVE_PANEL_HOST`, `LIVE_PANEL_PORT` | Your Roku's address, and the address and port the TV uses to reach the relay |
+| `LIVE_PANEL_BIND` | Optional. The address the relay listens on, if it isn't `LIVE_PANEL_HOST`. `0.0.0.0` also answers on Tailscale |
+| `AI_USAGE` | Set to `push` when another PC sends the AI numbers (below) |
+| `PANEL_TIMEZONE` | Time zone for times and "today". Default `America/Chicago` |
+| `LIVE_PANEL_TOKEN` | 48 random hex characters; the Roku must send it to get any data |
+| `POLYMARKET_KEY_ID`, `POLYMARKET_SECRET_KEY` | Polymarket US key (written by `scripts/polymarket_us.py`) |
+| `POLYMARKET_WALLET` | A polymarket.com wallet address, if you use that site instead |
+
+### Preferences
+
+Non-secret preferences go in `build/live-panel.local.json` (git-ignored too). The relay re-reads it on every pass, so edits apply without a restart. Optional keys:
+
+```json
+{
+  "stocks": ["SPY", "QQQ", "NVDA", "AAPL", "TSLA", "MSFT", "META", "GOOGL"],
+  "crypto": ["BTC", "ETH", "SOL"],
+  "polymarket": ["nfl", "nba", "nhl", "crypto"],
+  "polymarketWallet": "0x...",
+  "scores": ["nfl", "nba", "nhl", "cbb"]
+}
+```
+
+`stocks` takes up to 12 symbols; the dashboard card shows the first 8. `scores` picks the leagues: `nfl`, `nba`, `nhl`, `mlb`, `cbb` (men's college basketball) and `cfb` (college football). College games only show when a Chicago-area team plays. `polymarket` takes Polymarket category slugs (for example `nfl`, `nba`, `nhl`, `mlb`, `cfb`, `crypto`, `bitcoin`). `polymarketWallet` (or `POLYMARKET_WALLET` in `.env`) is the address in your polymarket.com profile menu. The relay only reads public position data for it: no keys, no trading. Leave it out and the card shows only live odds. On polymarket.us instead? See [Connect Polymarket US](#connect-polymarket-us).
+
+Build the app with `python3 scripts/build_zip.py`. It copies the relay's address and token from `.env` into the zip only, so keep the zip local too.
+
+### Where the Claude and Codex rings come from
+
+Claude Code doesn't write its plan limits to its logs, so both plans are read from [T3 Code](https://t3.codes)'s cache in `~/.t3/caches`, which it refreshes every few minutes while it's open. No login token is read or sent. Without T3 Code you still get the Codex rings, from the Codex CLI or its logs, but not Claude's. If T3 Code hasn't checked for a day, its numbers are left out.
+
+### AI usage when the relay runs on another machine
+
+The usage numbers come from the session logs on the PC you code on (`~/.claude/projects`, `~/.codex/sessions`). If the relay runs somewhere else, such as a laptop or a VM, run the collector on the coding PC so it sends the numbers over every minute:
+
+```
+python3 scripts/ai_usage.py --push http://<RELAY_IP>:8769
+```
+
+It runs until you stop it, so start it at sign-in with Task Scheduler. It uses the same `LIVE_PANEL_TOKEN` from that PC's `.env`, and the relay only accepts it from its own computer or your Tailscale network, so use the relay's Tailscale address. Set `AI_USAGE=push` in the relay's `.env` so it never counts its own logs. `python3 scripts/ai_usage.py` on its own prints the numbers, which is a quick check. Older Codex sessions are compressed; reading them needs Python 3.14, or `pip install zstandard` on older versions.
+
+**Adding a card later** (tasks, to-dos): add a fetcher in `scripts/live_panel.py`, then give the card a box in `dbLayout()`, its content in `dbPlan()` and a drawer in `dbDraw()`, all in `components/Dashboard.xml`. Add the same box to `DASH_GLASS` in `scripts/make_skyline.py`, or it won't have frosted glass behind it.
+
+## Connect Polymarket US
+
+The Polymarket card works with either Polymarket:
+
+- **polymarket.com:** add `polymarketWallet` (above). Positions there are public, so no key is needed.
+- **polymarket.us** (the US exchange): profiles there can't be looked up publicly, so the relay needs your own API key.
+
+1. In the Polymarket US app, finish identity verification, then go to [polymarket.us/developer](https://polymarket.us/developer) and sign in the same way as in the app. Create a key. The Secret Key is shown only once.
+2. On the computer that runs the relay:
+
+   ```bash
+   pip3 install cryptography
+   python3 scripts/polymarket_us.py
+   ```
+
+   Type the Key ID, then paste the Secret Key (it isn't shown as you type). The script checks the key with Polymarket and saves it to `.env` as `POLYMARKET_KEY_ID` and `POLYMARKET_SECRET_KEY`. You can also put them in `.env` yourself and run the script to check them.
+3. Within a minute, the dashboard shows your portfolio, cash and open positions.
+
+**Why it's built this way:** a Polymarket US key can place trades, and Polymarket doesn't offer a read-only key. So the key stays on the relay computer and never goes to the TV. The relay only sends read requests (positions and balances). Don't share `.env`. To disconnect, run the script with `--disconnect`, then revoke the key at polymarket.us/developer.

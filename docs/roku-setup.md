@@ -50,11 +50,11 @@ Log in with username **`rokudev`** and the password you just set.
 Roku installs apps from a zip file. The `manifest` file has to be at the **top level** of the zip, not inside a folder. From the repo folder:
 
 ```bash
-zip -r cleanyourroku.zip manifest source components mychannel.json images \
-  -x "*.DS_Store" "images/roku-*" "images/dreamer-tv-*" "images/phone-remote.png"
+pip3 install pillow   # once
+python3 scripts/build_zip.py
 ```
 
-**Why this way:** the repo also holds docs, scripts and website files that don't belong on your TV. This command packs only the app, and leaves out the screenshots used in the guides. If you right-click the repo folder and choose "Compress," the zip contains the folder itself, the Roku can't find the `manifest`, and the install fails.
+**Why this way:** the repo also holds docs, scripts and website files that don't belong on your TV. The script packs only the app (code, images and the dashboard font), shrinks the big images so they fit in the TV's memory, and leaves out the screenshots used in the guides. The zip lands in `build/cleanyourroku.zip`. If you right-click the repo folder and choose "Compress," the zip contains the folder itself, the Roku can't find the `manifest`, and the install fails.
 
 Using Jellyfin for your videos and music? Build with the extra steps in [jellyfin.md](jellyfin.md#3-build-with-your-real-values) instead.
 
@@ -67,7 +67,7 @@ Using Jellyfin for your videos and music? Build with the extra steps in [jellyfi
 On the install page:
 
 1. **Delete.** If an app is already installed, delete it first.
-2. **Upload.** Choose `cleanyourroku.zip`.
+2. **Upload.** Choose `build/cleanyourroku.zip`.
 3. **Install.** Click Install. The launcher opens on your TV right away.
 
 Do all three every time you update the app.
