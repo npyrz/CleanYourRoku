@@ -2,7 +2,7 @@
 
 ![The dashboard at golden hour: weather, AI usage, scores, two news cards, stocks and sample bets on frosted-glass cards](media/dashboard.jpg)
 
-*The launcher's real screen with made-up sample data, placed over the skyline video. [Watch the clip](media/showcase.mp4).*
+*The launcher's real screen with made-up sample data, placed over the skyline video. [Download the clip](media/showcase.mp4?raw=true).*
 
 **Setting it up, in order:**
 

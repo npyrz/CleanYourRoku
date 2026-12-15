@@ -32,7 +32,7 @@ The moving skyline (`scripts/make_skyline.py`) and the two still pictures in `im
 | [Chicago Birdview](https://commons.wikimedia.org/wiki/File:Chicago_Birdview.webm) | Anton Koldaev | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
 | [Chicago Day and Night](https://commons.wikimedia.org/wiki/File:Chicago_Day_and_Night.webm) | eli noto | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
 | [Aerial views at night of Downtown Chicago](https://commons.wikimedia.org/wiki/File:Aerial_views_at_night_of_Downtown_Chicago,_Illinois,_USA.webm) and [at sunrise](https://commons.wikimedia.org/wiki/File:Aerial_views_at_sunrise_of_Chicago,_Illinois,_USA.webm) | the Dronalist | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
-| Clips [1773](https://mixkit.co/free-stock-video/chicago/) and 46192 | Mixkit | Mixkit Free License |
+| Clips [1773](https://mixkit.co/free-stock-video/chicago-city-at-late-afternoon-1773/) and [46192](https://mixkit.co/free-stock-video/time-lapse-of-a-storm-over-chicago-city-46192/) | Mixkit | Mixkit Free License |
 
 Videos that use the CC BY-SA clip (`cloudy-day`, `snow-day` and `fog-day`) carry the same license if you share them.
 

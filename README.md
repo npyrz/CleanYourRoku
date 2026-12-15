@@ -2,9 +2,9 @@
 
 **Debloat your Roku TV over Wi-Fi and get an Apple TV-style home, with a live dashboard over a moving Chicago skyline.**
 
-[![Home with app tiles over a golden-hour Chicago skyline, then a glass dashboard whose cards turn while the sky changes to a snowy night](docs/media/showcase.webp)](docs/media/showcase.mp4)
+[![Home with app tiles over a golden-hour Chicago skyline, then a glass dashboard whose cards turn while the sky changes to a snowy night](docs/media/showcase.webp)](docs/media/showcase.mp4?raw=true)
 
-*Select the picture for the [full-quality video](docs/media/showcase.mp4) (1080p, 23 seconds). These are the launcher's real screens with made-up sample data: the bets, balances, AI usage, prices, scores and headlines aren't real. Roku screenshots can't include video, so the screens were placed over the same skyline loops the TV plays.*
+*Select the picture to [download the full-quality video](docs/media/showcase.mp4?raw=true) (1080p, 23 seconds, 7 MB). These are the launcher's real screens with made-up sample data: the bets, balances, AI usage, prices, scores and headlines aren't real. Roku screenshots can't include video, so the screens were placed over the same skyline loops the TV plays.*
 
 > **This is a fork of [UXDreamer/CleanYourRoku](https://github.com/UXDreamer/CleanYourRoku).** The guides and the original launcher are UX Dreamer's work. This fork adds everything in the clip above.
 
@@ -267,7 +267,7 @@ Contributions are welcome, especially:
 - Privacy settings that are missing or have moved in newer Roku OS versions
 - Fixes and clearer explanations in the docs
 
-Open an issue or a pull request. If you're adding a step, please include the *why* along with the *how*.
+For the launcher and the guides, open an issue or a pull request on the [original project](https://github.com/uxdreamer/CleanYourRoku). For the dashboard, relay or skyline, open a pull request here. If you're adding a step, please include the *why* along with the *how*.
 
 ---
 
