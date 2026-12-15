@@ -1,0 +1,903 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+  The wall dashboard: weather, AI usage, scores, two news cards, markets and Polymarket
+  as glass cards over the moving skyline.
+
+  HomeScene sets `data` (the relay's payload), `media` (where its pictures live), `weather`,
+  `online`, and `glass` (true while the frosted video is behind the cards; without it each
+  card draws its own dark background).
+
+  The card boxes in dbLayout() are also baked into the video as frosted glass. If you move
+  one, change DASH_GLASS in scripts/make_skyline.py and build the videos again.
+-->
+<component name="Dashboard" extends="Group">
+<interface>
+    <field id="data" type="assocarray" onChange="dbRefresh" />
+    <field id="weather" type="assocarray" onChange="dbRefresh" />
+    <field id="online" type="bool" onChange="dbHeader" />
+    <field id="media" type="string" />
+    <field id="glass" type="bool" onChange="dbGlass" />
+    <field id="active" type="bool" onChange="dbActive" />
+</interface>
+<script type="text/brightscript" uri="pkg:/components/Theme.brs" />
+<script type="text/brightscript"><![CDATA[
+sub init()
+    m.C = uiColours()
+    m.tick = 0
+    m.serial = 0
+    m.cards = {}
+    ' Which feeds each news card turns through, in order; the number is the page.
+    m.leftNews = [["marketnews", 0], ["local", 0], ["marketnews", 1], ["news", 0]]
+    m.rightNews = [["tech", 0], ["sports", 0], ["ainews", 0], ["hn", 0], ["tech", 1], ["sports", 1], ["ainews", 1]]
+    m.sections = {
+        marketnews: { title: "Markets", colour: m.C.green }, local: { title: "Chicago", colour: m.C.cyan },
+        news: { title: "Top Stories", colour: m.C.pink }, tech: { title: "Tech", colour: m.C.blue },
+        sports: { title: "Sports", colour: m.C.orange }, ainews: { title: "AI", colour: m.C.purple },
+        hn: { title: "Hacker News", colour: m.C.orange }
+    }
+    holder = m.top.findNode("cards")
+    for each p in dbLayout()
+        g = holder.createChild("Group")
+        g.translation = [p.x, p.y]
+        back = g.createChild("Poster")
+        back.uri = "pkg:/images/ui/r36.9.png"
+        back.width = p.w
+        back.height = p.h
+        back.blendColor = "0x14181FE0"
+        edge = g.createChild("Poster")
+        edge.uri = "pkg:/images/ui/edge36.9.png"
+        edge.width = p.w
+        edge.height = p.h
+        edge.blendColor = "0xFFFFFF26"
+        p.group = g
+        p.back = back
+        p.page = 0
+        p.sign = ""
+        p.front = invalid
+        p.old = invalid
+        p.oldAge = 0
+        p.anims = []
+        m.cards[p.key] = p
+    end for
+    m.clock = m.top.findNode("dbClock")
+    m.clock.font = uiFont("display", 84)
+    m.day = m.top.findNode("dbDay")
+    m.day.font = uiFont("bold", 27)
+    m.date = m.top.findNode("dbDate")
+    m.date.font = uiFont("medium", 24)
+    m.timer = m.top.findNode("dbTimer")
+    m.timer.observeField("fire", "dbOnTimer")
+end sub
+
+function dbLayout() as Object
+    return [
+        { key: "weather", x: 56, y: 152, w: 440, h: 344 },
+        { key: "ai", x: 56, y: 520, w: 440, h: 516 },
+        { key: "scores", x: 520, y: 152, w: 880, h: 244 },
+        { key: "left", x: 520, y: 420, w: 428, h: 616 },
+        { key: "right", x: 972, y: 420, w: 428, h: 616 },
+        { key: "stocks", x: 1424, y: 152, w: 440, h: 512 },
+        { key: "bets", x: 1424, y: 688, w: 440, h: 348 }
+    ]
+end function
+
+sub dbActive()
+    if m.top.active then
+        m.tick = 0
+        m.timer.control = "start"
+        dbClock()
+        dbRefresh()
+    else
+        m.timer.control = "stop"
+    end if
+end sub
+
+sub dbGlass()
+    for each key in m.cards
+        m.cards[key].back.visible = not m.top.glass
+    end for
+end sub
+
+' One card turns at a time, so something small changes every few seconds instead of everything at once.
+sub dbOnTimer()
+    dbClock()
+    for each key in m.cards
+        c = m.cards[key]
+        if c.old <> invalid then
+            c.oldAge = c.oldAge + 1
+            if c.oldAge >= 2 then
+                c.group.removeChild(c.old)
+                c.old = invalid
+            end if
+        end if
+    end for
+    m.tick = m.tick + 1
+    at = m.tick mod 24
+    if at = 0 then
+        dbTurn("left")
+    else if at = 5 then
+        dbTurn("scores")
+    else if at = 10 then
+        dbTurn("right")
+    else if at = 15 then
+        dbTurn("stocks")
+    else if at = 20 then
+        dbTurn("bets")
+    end if
+end sub
+
+sub dbTurn(key as String)
+    m.cards[key].page = m.cards[key].page + 1
+    dbDraw(key, true)
+end sub
+
+sub dbRefresh()
+    if m.top.active <> true then return
+    for each key in m.cards
+        dbDraw(key, false)
+    end for
+    dbServices()
+end sub
+
+sub dbHeader()
+    if m.top.active = true then dbRefresh()
+end sub
+
+sub dbClock()
+    dt = CreateObject("roDateTime")
+    dt.ToLocalTime()
+    hh = dt.GetHours() mod 12
+    if hh = 0 then hh = 12
+    mi = dt.GetMinutes().ToStr()
+    if Len(mi) = 1 then mi = "0" + mi
+    text = hh.ToStr() + ":" + mi
+    if m.clock.text = text then return
+    m.clock.text = text
+    months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+    m.day.text = dt.GetWeekday()
+    m.date.text = months[dt.GetMonth() - 1] + " " + dt.GetDayOfMonth().ToStr()
+    x = 54 + m.clock.boundingRect().width + 28
+    m.day.translation = [x, 56]
+    m.date.translation = [x, 91]
+end sub
+
+' ---------- reading the relay's payload ----------
+
+function dbCards(key as String) as Object
+    d = m.top.data
+    if d = invalid then return []
+    feed = d[key]
+    if Type(feed) <> "roAssociativeArray" or Type(feed.cards) <> "roArray" then return []
+    ' Nothing fetched over 45 minutes ago is shown as live. AI totals carry their own time and
+    ' come from a PC that sleeps at night, so those stay for a day.
+    limit = 2700
+    if key = "ai" then limit = 86400
+    if d.serverTime <> invalid and feed.fetchedAt <> invalid then
+        if d.serverTime - feed.fetchedAt > limit then return []
+    end if
+    return feed.cards
+end function
+
+function dbStr(v as Dynamic) as String
+    if v = invalid then return ""
+    t = Type(v)
+    if t = "roString" or t = "String" then return v
+    if t = "roInt" or t = "Integer" or t = "roLongInteger" or t = "LongInteger" then return v.ToStr()
+    if t = "roFloat" or t = "Float" or t = "roDouble" or t = "Double" then return Str(v).Trim()
+    return ""
+end function
+
+' "Dec 15, 02:14 PM" becomes "2:14 PM" today and "Dec 14" on any other day.
+function dbWhen(s as String) as String
+    cut = Instr(1, s, ", ")
+    if cut = 0 then return s
+    months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    dt = CreateObject("roDateTime")
+    dt.ToLocalTime()
+    dd = dt.GetDayOfMonth().ToStr()
+    if Len(dd) = 1 then dd = "0" + dd
+    if Left(s, cut - 1) <> months[dt.GetMonth() - 1] + " " + dd then return Left(s, cut - 1)
+    t = Mid(s, cut + 2)
+    if Left(t, 1) = "0" then t = Mid(t, 2)
+    return t
+end function
+
+' 12.3 -> "12.30"
+function dbTwoPlaces(n as Dynamic) as String
+    cents = Int(n * 100 + 0.5)
+    c = (cents mod 100).ToStr()
+    if Len(c) = 1 then c = "0" + c
+    return Int(cents / 100).ToStr() + "." + c
+end function
+
+' "$106.94" -> "$107": cents stop mattering at three digits.
+function dbCost(s as String) as String
+    cut = Instr(1, s, ".")
+    if cut < 5 then return s
+    whole = Left(s, cut - 1)
+    if Val(Mid(s, cut + 1, 1)) < 5 then return whole
+    n = Int(Val(whole.Replace("$", "").Replace(",", ""))) + 1
+    if n >= 1000 then
+        rest = (n mod 1000).ToStr()
+        while Len(rest) < 3
+            rest = "0" + rest
+        end while
+        return "$" + Int(n / 1000).ToStr() + "," + rest
+    end if
+    return "$" + n.ToStr()
+end function
+
+function dbMoney(v as Dynamic) as String
+    if v = invalid then return ""
+    if v < 0 then return "-$" + dbTwoPlaces(-v)
+    return "+$" + dbTwoPlaces(v)
+end function
+
+function dbPercent(v as Dynamic) as String
+    if v < 0 then return "-" + dbTwoPlaces(-v) + "%"
+    return "+" + dbTwoPlaces(v) + "%"
+end function
+
+' ---------- drawing helpers ----------
+
+function dbText(g as Object, s as String, x as Dynamic, y as Dynamic, w as Dynamic, weight as String, size as Integer, colour as String, align = "left" as String) as Object
+    lb = g.createChild("Label")
+    lb.font = uiFont(weight, size)
+    lb.translation = [x, y]
+    lb.width = w
+    lb.color = colour
+    lb.horizAlign = align
+    lb.text = s
+    return lb
+end function
+
+function dbPic(g as Object, uri as String, x as Dynamic, y as Dynamic, w as Dynamic, h as Dynamic, colour = "0xFFFFFFFF" as String) as Object
+    p = g.createChild("Poster")
+    p.translation = [x, y]
+    p.width = w
+    p.height = h
+    p.blendColor = colour
+    if Right(uri, 6) <> ".9.png" then p.loadDisplayMode = "scaleToFit"
+    if Left(uri, 4) = "http" then p.observeField("loadStatus", "dbPicStatus")
+    p.uri = uri
+    return p
+end function
+
+' The TV sometimes drops one picture when many load at once, so each gets a second try.
+sub dbPicStatus(event as Object)
+    if event.getData() <> "failed" then return
+    p = event.getRoSGNode()
+    if p = invalid or Right(p.uri, 7) = "again=1" then return
+    mark = "?"
+    if Instr(1, p.uri, "?") > 0 then mark = "&"
+    p.uri = p.uri + mark + "again=1"
+end sub
+
+sub dbLine(g as Object, x as Dynamic, y as Dynamic, w as Dynamic, h as Dynamic)
+    r = g.createChild("Rectangle")
+    r.translation = [x, y]
+    r.width = w
+    r.height = h
+    r.color = m.C.line
+end sub
+
+' Small dots for "page 2 of 4", right-aligned at x.
+sub dbDots(g as Object, x as Integer, y as Integer, page as Integer, pages as Integer)
+    if pages < 2 then return
+    for i = 0 to pages - 1
+        colour = "0xFFFFFF4D"
+        if i = page then colour = m.C.text
+        dbPic(g, "pkg:/images/ui/dot.png", x - (pages - i) * 16 + 8, y, 8, 8, colour)
+    end for
+end sub
+
+sub dbEmpty(g as Object, c as Object, title as String, msg as String)
+    dbText(g, title, 28, 20, c.w - 56, "bold", 26, m.C.text)
+    if m.top.online <> true then msg = "Waiting for the laptop"
+    lb = dbText(g, msg, 28, 0, c.w - 56, "medium", 21, m.C.faint, "center")
+    lb.height = c.h
+    lb.vertAlign = "center"
+end sub
+
+' Draws a card into a fresh layer and swaps it in. A page turn fades out, then in. New data on
+' the same page fades in over the old layer, so text that did not change never blinks.
+sub dbDraw(key as String, turned as Boolean)
+    c = m.cards[key]
+    plan = dbPlan(key, c)
+    sign = FormatJson(plan)
+    if sign = c.sign and c.front <> invalid then return
+    c.sign = sign
+    for each a in c.anims
+        c.group.removeChild(a)
+    end for
+    c.anims = []
+    if c.old <> invalid then c.group.removeChild(c.old)
+    c.old = c.front
+    c.oldAge = 0
+    m.serial = m.serial + 1
+    layer = c.group.createChild("Group")
+    layer.id = "layer" + m.serial.ToStr()
+    layer.opacity = 0
+    c.front = layer
+    if key = "weather" then
+        drawWeather(layer, c, plan)
+    else if key = "ai" then
+        drawAi(layer, c, plan)
+    else if key = "scores" then
+        drawScores(layer, c, plan)
+    else if key = "left" or key = "right" then
+        drawNews(layer, c, plan)
+    else if key = "stocks" then
+        if plan.crypto then
+            drawCrypto(layer, c, plan)
+        else
+            drawStocks(layer, c, plan)
+        end if
+    else if key = "bets" then
+        if plan.kind = "positions" then
+            drawPositions(layer, c, plan)
+        else
+            drawOdds(layer, c, plan)
+        end if
+    end if
+    delay = 0.0
+    if turned and c.old <> invalid then
+        c.old.opacity = 1
+        dbFade(c, c.old, 1.0, 0.0, 0.28, 0.0)
+        delay = 0.24
+    else if c.old <> invalid then
+        c.old.opacity = 1
+    end if
+    dbFade(c, layer, 0.0, 1.0, 0.4, delay)
+end sub
+
+sub dbFade(c as Object, node as Object, a as Float, b as Float, seconds as Float, delay as Float)
+    anim = c.group.createChild("Animation")
+    anim.duration = seconds
+    anim.delay = delay
+    anim.easeFunction = "inOutQuad"
+    f = anim.createChild("FloatFieldInterpolator")
+    f.key = [0.0, 1.0]
+    f.keyValue = [a, b]
+    f.fieldToInterp = node.id + ".opacity"
+    c.anims.Push(anim)
+    anim.control = "start"
+end sub
+
+' Exactly what a card will show. The card redraws only when this changes.
+function dbPlan(key as String, c as Object) as Object
+    on = (m.top.online = true)
+    if key = "weather" then return { w: m.top.weather, on: on }
+    if key = "ai" then return { cards: dbCards("ai"), on: on }
+    if key = "scores" then return dbSlice(dbCards("scores"), c.page, 3)
+    if key = "left" or key = "right" then
+        turns = m.leftNews
+        if key = "right" then turns = m.rightNews
+        for n = 0 to turns.Count() - 1
+            pick = turns[(c.page + n) mod turns.Count()]
+            plan = dbNewsPage(pick[0], pick[1])
+            if plan <> invalid then
+                c.page = c.page + n     ' skip feeds that have nothing
+                return plan
+            end if
+        end for
+        return { feed: turns[0][0], rows: [], on: on }
+    end if
+    if key = "stocks" then
+        stocks = dbCards("stocks")
+        coins = dbCards("crypto")
+        crypto = (c.page mod 2) = 1
+        if crypto and coins.Count() = 0 then crypto = false
+        if stocks.Count() = 0 and coins.Count() > 0 then crypto = true
+        if crypto then return { crypto: true, rows: coins, fng: dbCards("fng") }
+        return { crypto: false, rows: stocks, on: on }
+    end if
+    ' Polymarket: your bets and the live odds take turns.
+    held = []
+    total = invalid
+    for each b in dbCards("positions")
+        if dbStr(b.kind) = "summary" then
+            total = b
+        else
+            held.Push(b)
+        end if
+    end for
+    odds = dbCards("markets")
+    oddsPages = Int((odds.Count() + 2) / 3)
+    betPages = Int((held.Count() + 2) / 3)
+    turns = []
+    most = oddsPages
+    if betPages > most then most = betPages
+    for i = 0 to most - 1
+        if betPages > 0 then turns.Push(["positions", i mod betPages])
+        if i < oddsPages then turns.Push(["odds", i])
+    end for
+    if turns.Count() = 0 then return { kind: "odds", rows: [], on: on }
+    pick = turns[c.page mod turns.Count()]
+    if pick[0] = "positions" then
+        plan = dbSlice(held, pick[1], 3)
+        plan.total = total
+    else
+        plan = dbSlice(odds, pick[1], 3)
+    end if
+    plan.kind = pick[0]
+    return plan
+end function
+
+function dbSlice(list as Object, page as Integer, per as Integer) as Object
+    pages = Int((list.Count() + per - 1) / per)
+    out = { rows: [], page: 0, pages: pages, on: (m.top.online = true) }
+    if pages = 0 then return out
+    out.page = page mod pages
+    for i = out.page * per to out.page * per + per - 1
+        if i < list.Count() then out.rows.Push(list[i])
+    end for
+    return out
+end function
+
+' Three stories with a picture on top, or five plain headlines when none has a picture.
+function dbNewsPage(feed as String, page as Integer) as Dynamic
+    cards = dbCards(feed)
+    rows = []
+    hero = -1
+    for i = page * 3 to page * 3 + 2
+        if i < cards.Count() then
+            if hero < 0 and dbStr(cards[i].img) <> "" then hero = rows.Count()
+            rows.Push(cards[i])
+        end if
+    end for
+    if hero < 0 then
+        rows = []
+        for i = page * 5 to page * 5 + 4
+            if i < cards.Count() then rows.Push(cards[i])
+        end for
+    else if hero > 0 then
+        lead = rows[hero]
+        rows.Delete(hero)
+        rows.Unshift(lead)
+    end if
+    if rows.Count() = 0 then return invalid
+    out = []
+    for each r in rows
+        meta = dbStr(r.src)
+        if meta = "" then meta = dbStr(r.detail)
+        if dbStr(r.meta) <> "" then meta = dbStr(r.meta)
+        ago = uiAgo(m.top.data.serverTime, r.ts)
+        if ago <> "" then meta = meta + "  ·  " + ago
+        out.Push({ title: dbStr(r.title), meta: meta, img: dbStr(r.img) })
+    end for
+    return { feed: feed, rows: out, hero: hero >= 0 }
+end function
+
+' ---------- the cards ----------
+
+sub drawWeather(g as Object, c as Object, plan as Object)
+    w = plan.w
+    if w = invalid or w.temp = invalid then
+        dbText(g, "Chicago", 28, 20, 250, "bold", 26, m.C.text)
+        dbText(g, "Weather is loading", 28, 60, 350, "medium", 21, m.C.faint)
+        return
+    end if
+    day = 1
+    if dbStr(w.day) = "0" then day = 0
+    deg = Chr(176)
+    dbText(g, "Chicago", 28, 20, 250, "bold", 26, m.C.text)
+    dbText(g, dbStr(w.temp) + deg, 25, 48, 260, "display", 92, m.C.text)
+    dbPic(g, uiWeatherIcon(dbStr(w.kind), day), c.w - 128, 24, 104, 104)
+    dbText(g, dbStr(w.word), 28, 163, 210, "bold", 23, m.C.text)
+    if w.hi <> invalid and w.lo <> invalid then dbText(g, "H:" + dbStr(w.hi) + deg + "  L:" + dbStr(w.lo) + deg, 28, 194, 210, "medium", 20, m.C.soft)
+    if w.feels <> invalid then dbText(g, "Feels like " + dbStr(w.feels) + deg, 232, 165, 180, "medium", 20, m.C.soft, "right")
+    extra = ""
+    if w.wind <> invalid then extra = "Wind " + dbStr(w.wind) + " mph"
+    if w.precip <> invalid then
+        if w.precip >= 30 then extra = dbStr(w.precip) + "% " + dbWet(w)
+    end if
+    dbText(g, extra, 232, 194, 180, "medium", 20, m.C.soft, "right")
+    if Type(w.hours) <> "roArray" or w.hours.Count() = 0 then return
+    dbLine(g, 28, 234, c.w - 56, 1)
+    for i = 0 to w.hours.Count() - 1
+        if i > 5 then exit for
+        h = w.hours[i]
+        x = 22 + i * 66
+        label = dbStr(h.label)
+        icon = uiWeatherIcon(dbStr(h.kind), h.day)
+        temp = dbStr(h.temp)
+        if i = 0 then       ' the forecast can differ from what it is doing right now
+            label = "Now"
+            icon = uiWeatherIcon(dbStr(w.kind), day)
+            temp = dbStr(w.temp)
+        end if
+        dbText(g, label, x, 246, 66, "medium", 17, m.C.soft, "center")
+        dbPic(g, icon, x + 13, 267, 40, 40)
+        dbText(g, temp + deg, x + 3, 308, 66, "bold", 20, m.C.text, "center")
+    end for
+end sub
+
+function dbWet(w as Object) as String
+    if w.hi <> invalid then
+        if w.hi <= 34 then return "snow"
+    end if
+    return "rain"
+end function
+
+sub drawAi(g as Object, c as Object, plan as Object)
+    limits = []
+    providers = []
+    total = invalid
+    for each row in plan.cards
+        if dbStr(row.kind) = "provider" then
+            if providers.Count() < 4 then providers.Push(row)
+        else if dbStr(row.kind) = "total" then
+            total = row
+        else if row.pct <> invalid then
+            limits.Push(row)
+        end if
+    end for
+    if plan.cards.Count() = 0 then
+        dbEmpty(g, c, "AI Usage", "No numbers from your PC yet")
+        return
+    end if
+    dbText(g, "AI Usage", 28, 20, 200, "bold", 26, m.C.text)
+    if total <> invalid then dbText(g, dbWhen(dbStr(total.snap)), 212, 26, 200, "medium", 18, m.C.faint, "right")
+    y = dbRings(g, limits, c.w)
+    dbLine(g, 28, y, c.w - 56, 1)
+    ends = [230, 324, 412]
+    head = ["Today", "7 days", "Cost"]
+    for i = 0 to 2
+        dbText(g, head[i], ends[i] - 90, y + 11, 90, "medium", 17, m.C.faint, "right")
+    end for
+    y = y + 38
+    tints = { claude: "0xE28560FF", codex: "0x64D2FFFF", opencode: "0xFFD60AFF", antigravity: "0x4DA3FFFF" }
+    for each row in providers
+        tint = tints[LCase(dbStr(row.label))]
+        if tint = invalid then tint = m.C.green
+        dbPic(g, "pkg:/images/ui/dot.png", 28, y + 8, 10, 10, tint)
+        dbText(g, dbStr(row.label), 46, y, 116, "medium", 20, m.C.text)
+        vals = [dbStr(row.today), dbStr(row.week), dbCost(dbStr(row.cost))]
+        for i = 0 to 2
+            dbText(g, vals[i], ends[i] - 90, y, 90, "medium", 20, m.C.soft, "right")
+        end for
+        y = y + 37
+    end for
+    if total = invalid then return
+    y = y + 4
+    dbLine(g, 28, y, c.w - 56, 1)
+    y = y + 11
+    dbText(g, "Total", 28, y, 120, "bold", 20, m.C.text)
+    vals = [dbStr(total.today), dbStr(total.week), dbCost(dbStr(total.cost))]
+    for i = 0 to 2
+        dbText(g, vals[i], ends[i] - 90, y, 90, "bold", 20, m.C.text, "right")
+    end for
+    if dbStr(total.cost30) <> "" then
+        dbText(g, "Last 30 days", 28, y + 30, 200, "medium", 18, m.C.faint)
+        dbText(g, dbStr(total.cost30), 212, y + 30, 200, "medium", 18, m.C.soft, "right")
+    end if
+end sub
+
+' What is left of each plan: a 5-hour and a weekly ring for Claude, then for Codex.
+' Returns where the table below starts. A single plan gets bigger rings.
+function dbRings(g as Object, limits as Object, w as Integer) as Integer
+    plans = []
+    for each lim in limits
+        name = dbStr(lim.label)
+        cut = 0
+        for n = 1 to Len(name)
+            if Mid(name, n, 1) = " " then cut = n
+        end for
+        period = Mid(name, cut + 1)
+        if period = "7d" then period = "Week"
+        name = Left(name, cut - 1)
+        plan = invalid
+        for each p in plans
+            if p.name = name then plan = p
+        end for
+        if plan = invalid and plans.Count() < 2 then
+            plan = { name: name, rings: [] }
+            plans.Push(plan)
+        end if
+        if plan <> invalid and plan.rings.Count() < 2 then plan.rings.Push({ pct: Int(lim.pct), period: period, resets: dbStr(lim.resets) })
+    end for
+    if plans.Count() = 0 then return 76
+    d = 84
+    size = 23
+    if plans.Count() = 1 then
+        d = 100
+        size = 28
+    end if
+    span = (w - 56) / plans.Count()
+    for i = 0 to plans.Count() - 1
+        plan = plans[i]
+        x = 28 + span * i
+        dbText(g, plan.name, x, 60, span, "bold", 20, m.C.text, "center")
+        each1 = span / plan.rings.Count()
+        for n = 0 to plan.rings.Count() - 1
+            r = plan.rings[n]
+            cx = x + each1 * n + each1 / 2
+            dbPic(g, m.top.media + "ring-" + r.pct.ToStr() + ".png", cx - d / 2, 92, d, d)
+            fit = size
+            if r.pct > 99 then fit = size - 4
+            t = dbText(g, r.pct.ToStr() + "%", cx - d / 2, 92, d, "display", fit, m.C.text, "center")
+            t.height = d
+            t.vertAlign = "center"
+            dbText(g, r.period + " left", cx - each1 / 2, 96 + d, each1, "medium", 17, m.C.soft, "center")
+            if r.resets <> "" then
+                t = dbText(g, dbWhen(r.resets), 0, 118 + d, 0, "medium", 17, m.C.faint)
+                wide = t.boundingRect().width
+                t.translation = [cx - (wide + 19) / 2 + 19, 118 + d]
+                dbPic(g, "pkg:/images/ui/ic_reset.png", cx - (wide + 19) / 2, 122 + d, 15, 15, m.C.faint)
+            end if
+        end for
+    end for
+    return 152 + d
+end function
+
+sub drawScores(g as Object, c as Object, plan as Object)
+    if plan.rows.Count() = 0 then
+        dbEmpty(g, c, "Scores", "No games right now")
+        return
+    end if
+    dbText(g, "Scores", 28, 18, 300, "bold", 26, m.C.text)
+    dbDots(g, c.w - 28, 30, plan.page, plan.pages)
+    for i = 0 to plan.rows.Count() - 1
+        game = plan.rows[i]
+        x = 28 + i * 286
+        w = 252
+        if i > 0 then dbLine(g, x - 18, 68, 1, 148)
+        state = dbStr(game.state)
+        status = dbStr(game.status)
+        colour = m.C.soft
+        sx = x
+        if state = "in" then
+            dbPic(g, "pkg:/images/ui/dot.png", x, 70, 10, 10, m.C.red)
+            sx = x + 18
+            colour = m.C.red
+        else if state = "pre" and dbStr(game.day) <> "" then
+            status = dbStr(game.day) + " " + status
+            if dbStr(game.day) = "Today" then status = dbStr(game.status)
+        end if
+        tv = ""
+        if state <> "post" then tv = dbStr(game.tv)
+        dbText(g, dbStr(game.league) + "  ·  " + status, sx, 63, w - (sx - x) - 76, "bold", 18, colour)
+        dbText(g, tv, x + w - 80, 64, 80, "medium", 17, m.C.faint, "right")
+        for n = 0 to 1
+            team = game.away
+            if n = 1 then team = game.home
+            if team <> invalid then
+                y = 100 + n * 60
+                colour = m.C.text
+                if state = "post" and team.win <> true then colour = m.C.faint
+                if dbStr(team.logo) <> "" then dbPic(g, dbStr(team.logo), x, y, 46, 46)
+                nm = dbText(g, dbStr(team.name), x + 58, y, 0, "bold", 23, colour)
+                nm.height = 46
+                nm.vertAlign = "center"
+                room = 124
+                if state = "pre" then room = 112
+                if nm.boundingRect().width > room then nm.text = dbStr(team.abbr)
+                score = dbStr(team.score)
+                weight = "display"
+                size = 34
+                if state = "pre" then
+                    score = dbStr(team.record)
+                    weight = "medium"
+                    size = 18
+                    colour = m.C.soft
+                end if
+                sc = dbText(g, score, x + w - 90, y, 90, weight, size, colour, "right")
+                sc.height = 46
+                sc.vertAlign = "center"
+            end if
+        end for
+    end for
+end sub
+
+sub drawNews(g as Object, c as Object, plan as Object)
+    sec = m.sections[plan.feed]
+    if plan.rows.Count() = 0 then
+        dbEmpty(g, c, sec.title, "No stories yet")
+        return
+    end if
+    wide = c.w - 56
+    dbText(g, sec.title, 28, 18, wide, "bold", 26, sec.colour)
+    y = 64
+    start = 0
+    if plan.hero then
+        lead = plan.rows[0]
+        dbPic(g, m.top.media + lead.img, 28, y, wide, wide / 2)
+        y = y + wide / 2 + 13
+        t = dbText(g, lead.title, 28, y, wide, "bold", 25, m.C.text)
+        t.wrap = true
+        t.maxLines = 3
+        t.lineSpacing = 1
+        y = y + t.boundingRect().height + 7
+        dbText(g, lead.meta, 28, y, wide, "medium", 17, m.C.soft)
+        y = y + 33
+        dbLine(g, 28, y, wide, 1)
+        y = y + 12
+        start = 1
+    end if
+    for i = start to plan.rows.Count() - 1
+        row = plan.rows[i]
+        t = dbText(g, row.title, 28, y, wide, "medium", 21, m.C.text)
+        t.wrap = true
+        t.maxLines = 2
+        t.lineSpacing = 1
+        th = t.boundingRect().height
+        if y + th + 28 > c.h - 16 then
+            g.removeChild(t)
+            exit for
+        end if
+        dbText(g, row.meta, 28, y + th + 5, wide, "medium", 17, m.C.faint)
+        y = y + th + 40
+    end for
+end sub
+
+sub drawStocks(g as Object, c as Object, plan as Object)
+    if plan.rows.Count() = 0 then
+        dbEmpty(g, c, "Stocks", "No quotes yet")
+        return
+    end if
+    dbText(g, "Stocks", 28, 20, 200, "bold", 26, m.C.text)
+    when = dbStr(plan.rows[0].detail)
+    cut = Instr(1, when, "  ·  ")
+    if cut = 0 then cut = Instr(1, when, " · ")
+    if cut > 0 then when = Left(when, cut - 1)
+    dbText(g, dbWhen(when), 212, 26, 200, "medium", 18, m.C.faint, "right")
+    for i = 0 to plan.rows.Count() - 1
+        if i > 7 then exit for
+        dbQuote(g, plan.rows[i], 64 + i * 54)
+    end for
+end sub
+
+' One quote: symbol and name, today's line, price and change.
+sub dbQuote(g as Object, q as Object, y as Integer)
+    dbText(g, dbStr(q.sym), 28, y, 120, "bold", 22, m.C.text)
+    dbText(g, dbStr(q.name), 28, y + 27, 130, "medium", 17, m.C.faint)
+    if dbStr(q.spark) <> "" then dbPic(g, m.top.media + dbStr(q.spark), 164, y + 3, 118, 44)
+    dbText(g, dbStr(q.price), 286, y, 126, "medium", 21, m.C.text, "right")
+    if q.change <> invalid then
+        colour = m.C.green
+        if q.change < 0 then colour = m.C.red
+        dbText(g, dbPercent(q.change), 286, y + 26, 126, "bold", 18, colour, "right")
+    end if
+end sub
+
+sub drawCrypto(g as Object, c as Object, plan as Object)
+    dbText(g, "Crypto", 28, 20, 200, "bold", 26, m.C.text)
+    dbText(g, "24 hours", 212, 26, 200, "medium", 18, m.C.faint, "right")
+    n = plan.rows.Count()
+    roomy = n <= 4
+    tall = 54
+    if roomy then tall = Int(280 / n)
+    if roomy and plan.fng.Count() = 0 then tall = Int(420 / n)
+    for i = 0 to n - 1
+        if i > 7 then exit for
+        if roomy and i > 0 then dbLine(g, 28, 60 + i * tall, c.w - 56, 1)
+        dbQuote(g, plan.rows[i], 62 + i * tall + Int((tall - 52) / 2))
+    end for
+    if not roomy or plan.fng.Count() = 0 then return
+    f = plan.fng[0]
+    score = Val(dbStr(f.value))
+    y = 350
+    dbLine(g, 28, y, c.w - 56, 1)
+    dbText(g, "Fear & Greed", 28, y + 18, 240, "bold", 21, m.C.text)
+    dbText(g, dbStr(f.label), 28, y + 48, 240, "medium", 19, m.C.soft)
+    dbText(g, dbStr(f.value), 252, y + 12, 160, "display", 52, m.C.text, "right")
+    dbPic(g, "pkg:/images/ui/meter.png", 28, y + 100, c.w - 56, 12)
+    x = 28 + (c.w - 56 - 24) * score / 100
+    dbPic(g, "pkg:/images/ui/dot.png", x - 2, y + 92, 28, 28, "0x00000066")
+    dbPic(g, "pkg:/images/ui/dot.png", x, y + 94, 24, 24, m.C.text)
+end sub
+
+sub drawPositions(g as Object, c as Object, plan as Object)
+    dbText(g, "My Bets", 28, 18, 200, "bold", 26, m.C.text)
+    t = plan.total
+    y = 66
+    if t <> invalid then
+        dbText(g, dbStr(t.value), 212, 18, 200, "bold", 26, m.C.text, "right")
+        dbText(g, "Polymarket", 28, 51, 180, "medium", 17, m.C.faint)
+        if t.pnl <> invalid then
+            colour = m.C.green
+            if t.pnl < 0 then colour = m.C.red
+            dbText(g, dbMoney(t.pnl), 212, 50, 200, "bold", 18, colour, "right")
+        end if
+        y = 88
+    end if
+    for i = 0 to plan.rows.Count() - 1
+        b = plan.rows[i]
+        dbLine(g, 28, y, c.w - 56, 1)
+        dbText(g, dbStr(b.event), 28, y + 10, c.w - 160, "bold", 20, m.C.text)
+        dbText(g, dbStr(b.value), c.w - 128, y + 10, 100, "medium", 20, m.C.text, "right")
+        detail = dbStr(b.line).Replace(" -> ", " " + Chr(8594) + " ").Replace("  ", "  ·  ")
+        if dbStr(b.sym) <> "" then detail = dbStr(b.sym) + "  ·  " + detail
+        dbText(g, detail, 28, y + 39, c.w - 160, "medium", 18, m.C.soft)
+        if b.pnl <> invalid then
+            colour = m.C.green
+            if b.pnl < 0 then colour = m.C.red
+            dbText(g, dbMoney(b.pnl), c.w - 128, y + 39, 100, "bold", 18, colour, "right")
+        end if
+        y = y + 81
+    end for
+end sub
+
+sub drawOdds(g as Object, c as Object, plan as Object)
+    if plan.rows.Count() = 0 then
+        dbEmpty(g, c, "Live Odds", "No open markets yet")
+        return
+    end if
+    dbText(g, "Live Odds", 28, 18, 200, "bold", 26, m.C.text)
+    dbDots(g, c.w - 28, 30, plan.page, plan.pages)
+    wide = c.w - 56
+    for i = 0 to plan.rows.Count() - 1
+        o = plan.rows[i]
+        y = 64 + i * 92
+        name = dbStr(o.event)
+        if name = "" then name = dbStr(o.title)
+        dbText(g, name, 28, y, wide - 90, "bold", 20, m.C.text)
+        dbText(g, dbStr(o.tag), c.w - 112, y + 2, 84, "bold", 17, m.C.faint, "right")
+        odds = dbStr(o.odds)
+        cut = Instr(1, odds, "  ·  ")
+        if cut = 0 then cut = Instr(1, odds, " · ")
+        if cut > 0 then
+            dbText(g, Left(odds, cut - 1), 28, y + 28, wide / 2 + 20, "medium", 18, m.C.soft)
+            other = Mid(odds, cut).Replace("·", "").Trim()
+            at = 0
+            for n = 1 to Len(other)
+                if Mid(other, n, 1) = " " then at = n
+            end for
+            dbText(g, Mid(other, at + 1), 28, y + 28, wide, "medium", 18, m.C.soft, "right")
+            if at > 0 then
+                dbText(g, Left(other, at - 1), 28 + wide / 2 + 24, y + 28, wide / 2 - 70, "medium", 18, m.C.soft, "right")
+            end if
+        else
+            dbText(g, odds, 28, y + 28, wide, "medium", 18, m.C.soft)
+        end if
+        if o.yes <> invalid then
+            dbPic(g, "pkg:/images/ui/bar.9.png", 28, y + 57, wide, 8, "0xFFFFFF2E")
+            lit = wide * o.yes / 100
+            if lit < 10 then lit = 10
+            dbPic(g, "pkg:/images/ui/bar.9.png", 28, y + 57, lit, 8, m.C.blue)
+        end if
+    end for
+end sub
+
+' Top right: is Claude, OpenAI or GitHub having problems? Turns into a notice if the relay is gone.
+sub dbServices()
+    g = m.top.findNode("dbSvc")
+    items = []
+    if m.top.online = true then
+        for each s in dbCards("status")
+            colour = m.C.green
+            if dbStr(s.level) = "minor" or dbStr(s.level) = "unknown" then colour = m.C.orange
+            if dbStr(s.level) = "major" then colour = m.C.red
+            items.Push([dbStr(s.sym), colour])
+        end for
+    else
+        items.Push(["Laptop offline", m.C.orange])
+    end if
+    sign = FormatJson(items)
+    if sign = m.svcSign then return
+    m.svcSign = sign
+    g.removeChildrenIndex(g.getChildCount(), 0)
+    if items.Count() = 0 then return
+    pill = dbPic(g, "pkg:/images/ui/pill.9.png", 0, 0, 100, 56, "0x0B0F1699")
+    x = 26
+    for each item in items
+        dbPic(g, "pkg:/images/ui/dot.png", x, 22, 12, 12, item[1])
+        lb = dbText(g, item[0], x + 22, 0, 0, "medium", 20, m.C.text)
+        lb.height = 56
+        lb.vertAlign = "center"
+        x = x + 22 + lb.boundingRect().width + 28
+    end for
+    pill.width = x - 2
+    g.translation = [1864 - (x - 2), 54]
+end sub
+]]></script>
+<children>
+    <Label id="dbClock" translation="[54,36]" color="0xFFFFFFFF" />
+    <Label id="dbDay" translation="[300,56]" color="0xFFFFFFFF" />
+    <Label id="dbDate" translation="[300,91]" color="0xEBEBF5D9" />
+    <Group id="dbSvc" translation="[1400,54]" />
+    <Group id="cards" />
+    <Timer id="dbTimer" repeat="true" duration="1" />
+</children>
+</component>

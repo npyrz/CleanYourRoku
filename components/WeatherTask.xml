@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="WeatherTask" extends="Task">
+<script type="text/brightscript"><![CDATA[
+sub init()
+    m.top.functionName = "fetch"
+end sub
+
+' Open-Meteo needs no API key. Chicago coordinates, US units, local day/night.
+sub fetch()
+    url = "https://api.open-meteo.com/v1/forecast?latitude=41.8781&longitude=-87.6298&current=temperature_2m,apparent_temperature,is_day,weather_code,wind_speed_10m&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=America%2FChicago&timeformat=unixtime&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&hourly=temperature_2m,weather_code,is_day&forecast_hours=6&forecast_days=1"
+    xfer = CreateObject("roUrlTransfer")
+    xfer.SetCertificatesFile("common:/certs/ca-bundle.crt")
+    xfer.InitClientCertificates()
+    xfer.SetMinimumTransferRate(1024, 10)
+    xfer.SetUrl(url)
+    xfer.SetRequest("GET")
+    xfer.AddHeader("Accept", "application/json")
+    xfer.AddHeader("User-Agent", "CleanYourRoku/1.1")
+    body = xfer.GetToString()
+    if body = invalid then body = ""
+    ' roUrlTransfer has no GetResponseCode on this OS; a body is our success test.
+    if body = "" then
+        m.top.status = 0
+    else
+        m.top.status = 200
+    end if
+    m.top.result = body
+end sub
+]]></script>
+<interface>
+    <field id="result" type="string" alwaysNotify="true" />
+    <field id="status" type="integer" />
+</interface>
+</component>

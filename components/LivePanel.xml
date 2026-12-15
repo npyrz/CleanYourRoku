@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The ticker on Home: one story or number at a time. LivePanel.brs (lpLayout, lpPlace) moves and
+     resizes these for the bar along the bottom and for the side of the app tray. -->
+<component name="LivePanel" extends="Group">
+    <children>
+        <Poster id="panelSurface" uri="pkg:/images/ui/r36.9.png" width="1660" height="100" blendColor="0x0B0F16B8" />
+        <Poster id="panelEdge" uri="pkg:/images/ui/edge36.9.png" width="1660" height="100" blendColor="0xFFFFFF1F" />
+        <Rectangle id="panelRule" visible="false" width="1" height="400" color="0xFFFFFF24" />
+        <Group id="panelBody">
+            <Poster id="panelThumb" visible="false" loadDisplayMode="scaleToFit" />
+            <Label id="panelKind" color="0x64D2FFFF" />
+            <Label id="panelDetail" color="0xEBEBF5B0" />
+            <Label id="panelTitle" color="0xFFFFFFFF" />
+        </Group>
+        <Animation id="panelFade" duration="0.5" easeFunction="inOutQuad">
+            <FloatFieldInterpolator key="[0.0, 1.0]" keyValue="[0.0, 1.0]" fieldToInterp="panelBody.opacity" />
+        </Animation>
+    </children>
+</component>

@@ -5,52 +5,52 @@
     <field id="focusPercent" type="float" onChange="showFocus" />
     <field id="gridHasFocus" type="bool" onChange="showFocus" />
 </interface>
+<script type="text/brightscript" uri="pkg:/components/Theme.brs" />
 <script type="text/brightscript"><![CDATA[
-' Tiles get reused as the grid scrolls, so every tile resets the name bar.
-' Only the My Channel tile sets shortDescriptionLine1, which shows the owner's name under its image.
 sub init()
-    m.top.scaleRotateCenter = [160, 120]
-    m.glow = m.top.findNode("glow")
+    m.tile = m.top.findNode("tile")
+    m.logo = m.top.findNode("logo")
+    m.shadow = m.top.findNode("shadow")
+    m.name = m.top.findNode("name")
+    m.name.font = uiFont("bold", 20)
     showFocus()
 end sub
 
+' Tiles get reused as the grid scrolls, so every tile sets all of its parts.
 sub showContent()
     item = m.top.itemContent
-    logo = m.top.findNode("logo")
+    if item = invalid then return
     if Left(item.HDPosterUrl, 8) = "https://" then
-        logo.loadingBitmapUri = "pkg:/images/app_family_tiny.jpg"
-        logo.failedBitmapUri = "pkg:/images/app_family_tiny.jpg"
+        m.logo.loadingBitmapUri = "pkg:/images/app_family_tiny.jpg"
+        m.logo.failedBitmapUri = "pkg:/images/app_family_tiny.jpg"
     else
-        logo.loadingBitmapUri = ""
-        logo.failedBitmapUri = ""
+        m.logo.loadingBitmapUri = ""
+        m.logo.failedBitmapUri = ""
     end if
-    logo.uri = item.HDPosterUrl
-    name = item.shortDescriptionLine1
-    hasName = (name <> invalid and name <> "")
-    m.top.findNode("bar").visible = hasName
-    m.top.findNode("name").visible = hasName
-    if hasName then
-        logo.height = 170
-        m.top.findNode("name").text = name
-    else
-        logo.height = 216
-    end if
+    m.logo.uri = item.HDPosterUrl
+    ' Trim a store name to the part people say out loud.
+    name = item.title
+    cut = Instr(1, name, " - ")
+    if cut > 1 then name = Left(name, cut - 1)
+    m.name.text = name
 end sub
 
-' Focused tile grows a little, gets a cherry-red glow, and the rest dim slightly.
+' The focused tile lifts toward you: it grows, its shadow deepens and its name appears.
 sub showFocus()
     fp = m.top.focusPercent
     if not m.top.gridHasFocus then fp = 0
-    s = 1.0 + 0.06 * fp
-    m.top.scale = [s, s]
-    m.glow.opacity = fp
-    m.top.opacity = 0.8 + 0.2 * fp
+    s = 1.0 + 0.11 * fp
+    m.tile.scale = [s, s]
+    m.shadow.opacity = 0.25 + 0.65 * fp
+    m.name.opacity = fp
 end sub
 ]]></script>
 <children>
-    <Poster id="glow" translation="[11,7]" width="298" height="226" uri="pkg:/images/tile_glow.png" blendColor="0xD2042DFF" opacity="0" />
-    <Poster id="logo" translation="[16,12]" width="288" height="216" loadDisplayMode="scaleToFit" />
-    <Rectangle id="bar" visible="false" translation="[16,182]" width="288" height="46" color="0x13294BFF" />
-    <Label id="name" visible="false" translation="[16,182]" width="288" height="46" horizAlign="center" vertAlign="center" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" />
+    <!-- The grid cuts off anything outside its cells, so the 232x174 logo sits inside a 260x230 cell with room to grow. -->
+    <Group id="tile" translation="[14,20]" scaleRotateCenter="[116,87]">
+        <Poster id="shadow" uri="pkg:/images/ui/shadow.9.png" translation="[-24,-16]" width="280" height="226" blendColor="0x000000FF" opacity="0.25" />
+        <Poster id="logo" width="232" height="174" loadDisplayMode="scaleToFit" />
+    </Group>
+    <Label id="name" translation="[4,205]" width="252" horizAlign="center" color="0xFFFFFFFF" opacity="0" />
 </children>
 </component>

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="LivePanelTask" extends="Task">
+    <interface>
+        <field id="endpoint" type="string" />
+        <field id="result" type="string" alwaysNotify="true" />
+    </interface>
+    <script type="text/brightscript"><![CDATA[
+sub init()
+    m.top.functionName = "fetchLivePanel"
+end sub
+
+sub fetchLivePanel()
+    endpoint = m.top.endpoint
+    result = ""
+    if endpoint <> "" then
+        transfer = CreateObject("roUrlTransfer")
+        transfer.SetUrl(endpoint)
+        port = CreateObject("roMessagePort")
+        transfer.SetMessagePort(port)
+        if transfer.AsyncGetToString() then
+            event = Wait(6000, port)
+            if Type(event) = "roUrlEvent" and event.GetResponseCode() = 200 then
+                result = event.GetString()
+            else
+                transfer.AsyncCancel()
+            end if
+        end if
+    end if
+    m.top.result = result
+end sub
+]]></script>
+</component>
