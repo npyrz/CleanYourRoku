@@ -300,7 +300,8 @@ sub dbEmpty(g as Object, c as Object, title as String, msg as String)
 end sub
 
 ' Draws a card into a fresh layer and swaps it in. A page turn fades out, then in. New data on
-' the same page fades in over the old layer, so text that did not change never blinks.
+' the same page fades in over the old layer, so text that did not change never blinks; the old
+' layer goes as soon as it is covered, so a number that did change is never shown twice.
 sub dbDraw(key as String, turned as Boolean)
     c = m.cards[key]
     plan = dbPlan(key, c)
@@ -347,6 +348,7 @@ sub dbDraw(key as String, turned as Boolean)
         delay = 0.24
     else if c.old <> invalid then
         c.old.opacity = 1
+        dbFade(c, c.old, 1.0, 0.0, 0.15, 0.3)
     end if
     dbFade(c, layer, 0.0, 1.0, 0.4, delay)
 end sub
@@ -513,7 +515,19 @@ sub drawWeather(g as Object, c as Object, plan as Object)
     end for
 end sub
 
+' What the chance in the corner is a chance of: what is falling now, else the first wet hour
+' ahead, else a guess from the day's high.
 function dbWet(w as Object) as String
+    kinds = [dbStr(w.kind)]
+    if Type(w.hours) = "roArray" then
+        for each h in w.hours
+            kinds.Push(dbStr(h.kind))
+        end for
+    end if
+    for each kind in kinds
+        if kind = "snow" then return "snow"
+        if kind = "rain" or kind = "drizzle" or kind = "storm" then return "rain"
+    end for
     if w.hi <> invalid then
         if w.hi <= 34 then return "snow"
     end if

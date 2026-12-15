@@ -1,7 +1,7 @@
 title=CleanYourRoku
 major_version=1
 minor_version=1
-build_version=16
+build_version=18
 ui_resolutions=fhd
 mm_icon_focus_hd=pkg:/images/icon_hd.png
 mm_icon_focus_fhd=pkg:/images/icon_fhd.png
