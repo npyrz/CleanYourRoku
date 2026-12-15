@@ -256,3 +256,6 @@ images/mychannel/qr_*.png
 # These QR codes hold only public links and the app needs them
 !images/mychannel/qr_about_*.png
 !images/mychannel/qr_recipe_*.png
+
+# The blank template is safe to commit; .env itself never is
+!.env.example
