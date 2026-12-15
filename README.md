@@ -267,7 +267,7 @@ Contributions are welcome, especially:
 - Privacy settings that are missing or have moved in newer Roku OS versions
 - Fixes and clearer explanations in the docs
 
-For the launcher and the guides, open an issue or a pull request on the [original project](https://github.com/uxdreamer/CleanYourRoku). For the dashboard, relay or skyline, open a pull request here. If you're adding a step, please include the *why* along with the *how*.
+For the launcher and the guides, open an issue or a pull request on the [original project](https://github.com/uxdreamer/CleanYourRoku). For the dashboard, relay or skyline, [open an issue](https://github.com/npyrz/CleanYourRoku/issues/new) or a pull request here. If you're adding a step, please include the *why* along with the *how*.
 
 ---
 

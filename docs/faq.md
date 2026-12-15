@@ -1,6 +1,6 @@
 # FAQ
 
-Common questions and fixes. Don't see yours? [Open an issue](https://github.com/uxdreamer/CleanYourRoku/issues/new).
+Common questions and fixes. Don't see yours? [Open an issue](https://github.com/uxdreamer/CleanYourRoku/issues/new) on the original project, or [here](https://github.com/npyrz/CleanYourRoku/issues/new) if it's about the dashboard, relay or skyline.
 
 ---
 
