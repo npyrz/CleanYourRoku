@@ -1,12 +1,24 @@
 # Dashboard, ticker and moving skyline
 
+![The dashboard at golden hour: weather, AI usage, scores, two news cards, stocks and sample bets on frosted-glass cards](media/dashboard.jpg)
+
+*The launcher's real screen with made-up sample data, placed over the skyline video. [Watch the clip](media/showcase.mp4).*
+
+**Setting it up, in order:**
+
+1. Install the launcher once with the [README steps](../README.md#install), so you know sideloading works.
+2. Pick an always-on computer for the relay and [fill in `.env`](#secrets-live-in-env).
+3. [Run the relay](#run-the-relay).
+4. Run `python3 scripts/build_zip.py` again and install the new zip. It now knows where the relay is.
+5. Optional: [make the skyline video](#the-skyline-video), [connect Polymarket](#connect-polymarket-us), or [send AI usage from another PC](#ai-usage-when-the-relay-runs-on-another-machine).
+
 ## On the TV
 
 **Home** is your apps over a moving Chicago skyline that follows the real weather: sun, cloud, rain, snow, fog or storms, by day, at golden hour or at night.
 
 **The dashboard** is for when nothing is playing. It fills the screen with frosted-glass cards:
 
-- Weather in Chicago, with the next few hours and days
+- Weather in Chicago: now, today's high and low, and the next few hours
 - AI usage: how much of your Claude and Codex plans is left (5 hours and week), plus tokens and cost for Claude Code, Codex and others
 - Live scores and upcoming games, Chicago teams first
 - Two news cards that rotate market, AI, tech, sports, Chicago, world and Hacker News stories, with pictures
@@ -58,6 +70,8 @@ It needs Python 3.11 or later and `pip3 install pillow cryptography tzdata`:
 python3 scripts/live_panel.py --config build/live-panel.local.json
 ```
 
+That file holds optional [preferences](#preferences). The relay runs without it.
+
 Copy `scripts/`, your `.env` and `build/video/` to the computer that will run it. Then make it start by itself. On Windows, use Task Scheduler: run `pythonw.exe` with the command above **at startup**, **whether the user is logged on or not**, and restart on failure. Started that way it writes to `build/live-panel.log`.
 
 - **Reserve the addresses.** In your router, give the relay computer and the Roku fixed addresses. If either changes, the TV can't find the relay.
@@ -65,7 +79,24 @@ Copy `scripts/`, your `.env` and `build/video/` to the computer that will run it
 
 ### The skyline video
 
-Roku can't blur what's behind a card, so the frosted glass is baked into the video: each scene comes in a Home version and a dashboard version. `scripts/make_skyline.py` renders them from a folder of clips (about 700 MB for all 28) into `build/video/`, which git ignores. [CREDITS.md](../CREDITS.md) lists the footage. If you move a card in `components/HomeScene.xml` or `components/Dashboard.xml`, change the matching box in the script and render again.
+Roku can't blur what's behind a card, so the frosted glass is baked into the video: each scene comes in a Home version and a dashboard version. `scripts/make_skyline.py` renders them from a folder of clips (about 700 MB for all 28) into `build/video/`, which git ignores. It needs `pip3 install numpy opencv-python` and ffmpeg.
+
+The clips aren't in this repo. Download them from the links in [CREDITS.md](../CREDITS.md) and save them in one folder under these names:
+
+| Save as | Clip |
+|---|---|
+| `every.webm` | Every Angle of Downtown Chicago Captured by Drone! |
+| `bird.webm` | Chicago Birdview |
+| `daynight.webm` | Chicago Day and Night |
+| `night4k.webm` | Aerial views at night of Downtown Chicago |
+| `sunrise4k.webm` | Aerial views at sunrise of Chicago |
+| `1773.mp4`, `46192.mp4` | The two Mixkit clips |
+
+```bash
+python3 scripts/make_skyline.py --source <folder of clips>
+```
+
+Add `--preview` to get a few stills per scene first. If you move a card in `components/HomeScene.xml` or `components/Dashboard.xml`, change the matching box in the script and render again.
 
 A loop is about a minute long. Roku players stop with an error when a playlist jumps back to its start, so `scripts/sky_loop.py` moves the clocks inside the video forward on each pass. The TV sees one 12-hour film. Without any videos, the launcher shows a still picture with rain, snow or fog drawn on top.
 
@@ -84,6 +115,8 @@ Every secret and local address comes from environment variables. Copy `.env.exam
 | `LIVE_PANEL_TOKEN` | 48 random hex characters; the Roku must send it to get any data |
 | `POLYMARKET_KEY_ID`, `POLYMARKET_SECRET_KEY` | Polymarket US key (written by `scripts/polymarket_us.py`) |
 | `POLYMARKET_WALLET` | A polymarket.com wallet address, if you use that site instead |
+
+**Before you post a photo of your own TV:** the dashboard shows your bets, your balance and what you spend on AI. The built zip also holds the relay's address and token. Keep both to yourself. If a key ever does get out, replace it: revoke a Polymarket key at polymarket.us/developer, or put a new `LIVE_PANEL_TOKEN` in every `.env`, restart the relay and install a new zip.
 
 ### Preferences
 

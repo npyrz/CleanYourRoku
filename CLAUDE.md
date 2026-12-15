@@ -40,6 +40,7 @@ For Vizio, follow [docs/vizio.md](docs/vizio.md). Pairing shows a PIN on their T
 - **Don't commit** `*.zip`, `*.pkg`, `.env`, or pulled app logos (`images/app_*.png` other than `app_uxd.png` and `app_family.png`). `.gitignore` covers these; don't override it.
 - **Before every commit,** check the staged diff for anything that looks like a key, token, password or real local IP address.
 - **Photos:** if adding images, check backgrounds for personal information and strip location metadata.
+- **Dashboard pictures:** never commit a capture of someone's real dashboard. It shows bets, balances and AI spending. Use made-up sample data, look at every picture before committing, and say in the caption that the data isn't real.
 - **My Channel:** never put real Wi-Fi passwords or private info in `mychannel.json`. Use `${ENV_VAR}` in a link and let `make_qr.py` fill it in; the generated `qr_*.png` files are git-ignored, except the public `qr_about_*` and `qr_recipe_*` links the app needs.
 
 ## Repo layout
@@ -48,7 +49,8 @@ For Vizio, follow [docs/vizio.md](docs/vizio.md). Pairing shows a PIN on their T
 README.md                 Overview, before/after, quick start
 ABOUT.md                  Who built this and why
 CREDITS.md                Inspiration (Gathin23/cleanyourtv), tools, contributors
-docs/                     Guides: privacy settings, Roku setup, My Channel, Jellyfin, Vizio, ad muter, FAQ, research
+docs/                     Guides: privacy settings, Roku setup, dashboard and relay, My Channel, Jellyfin, Vizio, ad muter, FAQ, research
+docs/media/               Showcase clip and stills (made-up sample data only; not packed into the zip)
 manifest                  App metadata (title, version, icons)
 source/main.brs           Entry point: creates HomeScene
 source/jellyfin.json      Music button settings (placeholders only; the build fills in real values)
@@ -88,13 +90,13 @@ scripts/ai_usage.py       AI token and cost totals from Claude Code and Codex lo
 - The launcher **curates**; it doesn't uninstall, block or lock apps. Never describe it as parental control.
 
 - **`*` belongs to the TV while a video plays.** Roku TVs open their own picture menu, and the skyline is always playing, so never put anything behind `*` alone.
-- **Developer screenshots can't see video,** and sometimes come back all black while one plays. The app keeps running and drawing when this happens, so it looks like the capture tool, but check the real screen before ruling out a bug.
+- **Developer screenshots can't see video,** and sometimes come back all black while one plays. The app keeps running and drawing when this happens, so it looks like the capture tool, but check the real screen before ruling out a bug. Installing the zip again often brings captures back.
 
 ## Writing docs
 
 - **The project and the launcher are both called CleanYourRoku.** Early test builds were called Dreamer TV; only use that name when describing history or old screenshots.
 - **Every guide explains why, not just how,** and ties back to human agency where it fits naturally.
 - Clear, friendly, plain language. Short steps.
-- Be honest about what's been tested: one Roku streaming player and one Vizio TV.
+- Be honest about what's been tested: one Roku streaming player and one Vizio TV for the original, one onn. Roku TV for this fork.
 - Use "screenshot coming" placeholders rather than inventing images.
 - This is unofficial and not affiliated with Roku or Vizio. Don't use their branding as if it were.

@@ -34,7 +34,9 @@ The moving skyline (`scripts/make_skyline.py`) and the two still pictures in `im
 | [Aerial views at night of Downtown Chicago](https://commons.wikimedia.org/wiki/File:Aerial_views_at_night_of_Downtown_Chicago,_Illinois,_USA.webm) and [at sunrise](https://commons.wikimedia.org/wiki/File:Aerial_views_at_sunrise_of_Chicago,_Illinois,_USA.webm) | the Dronalist | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
 | Clips [1773](https://mixkit.co/free-stock-video/chicago/) and 46192 | Mixkit | Mixkit Free License |
 
-Videos that use the CC BY-SA clip carry the same license if you share them.
+Videos that use the CC BY-SA clip (`cloudy-day`, `snow-day` and `fog-day`) carry the same license if you share them.
+
+The pictures and the clip in `docs/media/` show the launcher over footage by Life with Neil, eli noto and the Dronalist (CC BY 3.0) and Mixkit, changed as described above. App logos, team names and team logos in them belong to their owners. The data in them is made up.
 
 AI tools helped build this project. The decisions about what it does, and what ends up on your screen, were made by a person. See [ABOUT.md](ABOUT.md) for how that worked.
 

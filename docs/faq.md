@@ -93,4 +93,4 @@ Developer mode is an official Roku feature for building apps. Nothing in this pr
 
 ## Does it work on my Roku model?
 
-It's been tested on one Roku streaming player. Other Roku players and Roku-built TVs *should* work, since developer mode is the same across Roku devices, but this hasn't been confirmed. If you try it, please [add your notes](../CONTRIBUTING.md). That's one of the most helpful contributions you can make.
+The original was tested on one Roku streaming player, and this fork on one onn. Roku TV with Roku OS 16. Other Roku players and Roku-built TVs *should* work, since developer mode is the same across Roku devices, but this hasn't been confirmed. If you try it, please [add your notes](../CONTRIBUTING.md). That's one of the most helpful contributions you can make.

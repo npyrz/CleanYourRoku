@@ -1,19 +1,33 @@
 # CleanYourRoku
 
-> **This is a fork of [UXDreamer/CleanYourRoku](https://github.com/UXDreamer/CleanYourRoku)** with a live dashboard added. The guides and the original launcher are UX Dreamer's work. What's different here:
->
-> - **Moving Chicago skyline** behind Home that follows the real weather and time of day
-> - **Full-screen dashboard** for when nothing is playing: stocks, crypto, live scores, market, AI, tech and sports news, weather, Polymarket, and how much of your Claude and Codex plans is left
-> - **Frosted-glass look** for Home, the dashboard and Settings, with an optional news ticker
-> - **A small relay** that runs on any always-on computer at home and feeds the TV. Keys stay in a git-ignored `.env`
->
-> Setup is in [docs/live-panel.md](docs/live-panel.md). Tested on one onn. Roku TV. Screenshots and the "New in v1.1" list below show the original.
+**Debloat your Roku TV over Wi-Fi and get an Apple TV-style home, with a live dashboard over a moving Chicago skyline.**
 
-**Debloat your Roku TV over Wi-Fi and get an Apple TV-style home.**
+[![Home with app tiles over a golden-hour Chicago skyline, then a glass dashboard whose cards turn while the sky changes to a snowy night](docs/media/showcase.webp)](docs/media/showcase.mp4)
 
-![The CleanYourRoku launcher v1.1: rounded app tiles over a movie theater background, a clock and date in the top right, and Music and Video buttons on the left](site/images/launcher-v1-1.jpg)
+*Select the picture for the [full-quality video](docs/media/showcase.mp4) (1080p, 23 seconds). These are the launcher's real screens with made-up sample data: the bets, balances, AI usage, prices, scores and headlines aren't real. Roku screenshots can't include video, so the screens were placed over the same skyline loops the TV plays.*
 
-*CleanYourRoku v1.1: your apps only, rounded tiles, a clock, and a Music button that plays from your own Jellyfin server.*
+> **This is a fork of [UXDreamer/CleanYourRoku](https://github.com/UXDreamer/CleanYourRoku).** The guides and the original launcher are UX Dreamer's work. This fork adds everything in the clip above.
+
+## What this fork adds
+
+- **A moving Chicago skyline** behind Home that follows the real weather and time of day
+- **A full-screen dashboard** for when nothing is playing: stocks, crypto, live scores, market, AI, tech and sports news, weather, Polymarket, and how much of your Claude and Codex plans is left
+- **A frosted-glass look** for Home, the dashboard and Settings, with an optional news ticker
+- **A small relay** that runs on any always-on computer at home and feeds the TV. Your keys stay on that computer in a git-ignored `.env`; the TV only gets the relay's address and a token for it
+
+| The same Home, six kinds of weather | The dashboard on a snowy night |
+| --- | --- |
+| ![Home over the skyline on a clear morning, at golden hour, on a clear night, in rain, in a storm and in snow](docs/media/weather.jpg) | ![The dashboard at night in the snow: weather, AI usage, live scores, news, stocks and sample bets on glass cards](docs/media/dashboard-snow.jpg) |
+
+**Set it up:** install the launcher with the [steps below](#install), then follow [docs/live-panel.md](docs/live-panel.md) for the relay, the video and the remote keys. The launcher works without the relay: you get your apps, the weather and a still skyline. This fork has been tested on one onn. Roku TV (Roku OS 16).
+
+---
+
+## The original project
+
+![The original CleanYourRoku launcher v1.1: rounded app tiles over a movie theater background, a clock and date in the top right, and Music and Video buttons on the left](site/images/launcher-v1-1.jpg)
+
+*The original CleanYourRoku v1.1: your apps only, rounded tiles, a clock, and a Music button that plays from your own Jellyfin server. The rest of this page comes from the original, and its screenshots show that version.*
 
 Recommender systems decide a lot of what we watch. They pick the rows, the order, and the "next" thing before we've had a chance to choose. This project is about taking some of that control back.
 
@@ -21,7 +35,7 @@ CleanYourRoku is a guide and toolkit for turning off the tracking your Roku ship
 
 The launcher also has **My Channel**, a personal tile for your own family album. It holds a family tree, photos, videos, recipes, music and links, all from one settings file. Your videos and music can stream from your own [Jellyfin](docs/jellyfin.md) server. The album in this repo is filled with made-up sample family content for you to replace.
 
-**New in v1.1:**
+**New in the original's v1.1** (in this fork, Dashboard and Settings replace the Video button, and Music shows only once Jellyfin is set up):
 
 - **Clock and date** in the top right.
 - **Rounded app tiles** in a smaller, centered grid. The tile you're on grows slightly and gets a cherry-red glow, so it's easy to see from the couch.
@@ -91,6 +105,7 @@ Why show the whole arc: the early versions were rough, and that's on purpose. Bu
 | --- | --- | --- |
 | [docs/roku-privacy-settings.md](docs/roku-privacy-settings.md) | **Step 0.** Every privacy and tracking setting worth changing, and what each one does. | No |
 | [docs/roku-setup.md](docs/roku-setup.md) | The full install guide, plus publishing as a private beta. | A little |
+| [docs/live-panel.md](docs/live-panel.md) | **This fork:** the dashboard, the news ticker, the moving skyline and the relay that feeds them. | A little |
 | [docs/my-channel.md](docs/my-channel.md) | Making My Channel yours from one settings file. | A little |
 | [docs/jellyfin.md](docs/jellyfin.md) | Streaming your own videos and music, with your API key kept out of Git. | A little |
 | [docs/vizio.md](docs/vizio.md) | Notes for Vizio TVs. | No |
@@ -126,9 +141,11 @@ Why sideloading: it's the only way to put a custom home screen on a Roku without
 ### Step 2: Get the code
 
 ```bash
-git clone https://github.com/uxdreamer/CleanYourRoku.git
+git clone https://github.com/npyrz/CleanYourRoku.git
 cd CleanYourRoku
 ```
+
+Want the original without the dashboard? Clone `https://github.com/uxdreamer/CleanYourRoku.git` instead.
 
 ### Step 3: Choose your apps and pull their logos
 
@@ -198,9 +215,9 @@ Full guide: [docs/jellyfin.md](docs/jellyfin.md)
 
 Better to know these up front:
 
-- **Tested on two devices.** The Roku steps and the launcher have only been tested on Damien's own Roku streaming player (a box plugged into a TV). The Vizio guide was tested on his Vizio TV. Roku-built TVs and other Roku models may behave differently. If you try it on another device, please share how it went.
+- **Tested on a few devices.** This fork's launcher and dashboard have only been tested on one onn. Roku TV (Roku OS 16). The original's Roku steps and launcher have only been tested on Damien's own Roku streaming player (a box plugged into a TV). The Vizio guide was tested on his Vizio TV. Roku-built TVs and other Roku models may behave differently. If you try it on another device, please share how it went.
 - **One sideloaded app at a time.** Installing a new zip replaces the old one.
-- **Home goes to Roku's home.** Back from an app you opened through the launcher brings you back to the launcher. The Home button on your remote always opens Roku's own home screen, and a sideloaded channel can't change that.
+- **Home goes to Roku's home.** On the streaming player, Back from an app you opened through the launcher brings you back to the launcher; on the onn. Roku TV it goes to Roku's home. The Home button on your remote always opens Roku's own home screen, and a sideloaded channel can't change that.
 - **It curates, it doesn't control.** The launcher changes what you *see*. It doesn't uninstall apps, block them, or lock anything down. It's not a parental control tool.
 - **Some sample QR codes need work from you.** Links QR codes stay blank until you run `make_qr.py`, and the Family profile QR codes aren't included. See [docs/my-channel.md](docs/my-channel.md#step-by-step).
 
@@ -258,6 +275,8 @@ Open an issue or a pull request. If you're adding a step, please include the *wh
 
 - [Gathin23/cleanyourtv](https://github.com/Gathin23/cleanyourtv), the original inspiration for Android and Google TVs
 - Built by Damien Pressley (UX Dreamer), with Claude as a partner
+- The dashboard, relay and moving skyline were added in this fork, also with Claude
+- Skyline footage, fonts and data sources: [CREDITS.md](CREDITS.md)
 
 ---
 

@@ -10,6 +10,9 @@ Do **not** commit any of these to this repo or include them in issues, pull requ
 - **Auth tokens**, for example the pairing token for a Vizio TV
 - **Roku developer passwords**, the password you set when turning on developer mode
 - **Signing keys**, the key Roku generates when you package an app for publishing
+- **The dashboard's `.env`**: the relay token and your Polymarket key, which can place trades
+- **A built zip**, which holds the relay's address and token
+- **Photos of your own dashboard**, which show your bets, balance and AI spending
 
 **Why:** once a secret is pushed to GitHub, assume it's public. It stays in the Git history even if you delete the file later, and bots scan public repos for keys within minutes. Someone with your Roku dev password on your network could install apps on your TV. Someone with your API key could run up charges on your account. Someone with your signing key could publish updates in your name.
 
