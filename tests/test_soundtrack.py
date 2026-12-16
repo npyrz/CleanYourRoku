@@ -5,7 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import dashboard_music
@@ -13,6 +13,55 @@ import sky_loop
 
 
 class SoundtrackTests(unittest.TestCase):
+    def test_import_long_recording_and_reuse_cache(self):
+        def download(args, *, cwd, **kwargs):
+            self.assertIn("--no-skip-unavailable-fragments", args)
+            (cwd / "source.media").touch()
+            return "7300.0\n"
+
+        def encode(args, **kwargs):
+            self.assertNotIn("-t", args)
+            self.assertNotIn("-to", args)
+            self.assertNotIn("timeout", kwargs)
+            # A sparse file stands in for a two-hour 160 kb/s MP3.
+            with Path(args[-1]).open("wb") as audio:
+                audio.truncate(7300 * 20_000)
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(dashboard_music, "CACHE", Path(tmp)), \
+                patch.dict(sys.modules, {"imageio_ffmpeg": Mock()}), \
+                patch.object(subprocess, "check_output", side_effect=download) as fetch, \
+                patch.object(subprocess, "run", side_effect=encode) as encoder:
+            url = "https://soundcloud.com/example/long-set"
+            first = dashboard_music.prepare(url)
+            self.assertEqual(dashboard_music.prepare(url), first)
+            self.assertEqual(list(Path(tmp).iterdir()), [first])
+            fetch.assert_called_once()
+            encoder.assert_called_once()
+
+    def test_partial_audio_never_enters_cache(self):
+        def encode(args, **kwargs):
+            Path(args[-1]).write_bytes(bytes(2048))
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(dashboard_music, "CACHE", Path(tmp)), \
+                patch.dict(sys.modules, {"imageio_ffmpeg": Mock()}), \
+                patch.object(dashboard_music, "download", return_value=("source.media", 7300)), \
+                patch.object(subprocess, "run", side_effect=encode):
+            with self.assertRaisesRegex(ValueError, "Incomplete audio"):
+                dashboard_music.prepare("https://soundcloud.com/example/long-set")
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_direct_mp3_has_no_duration_limit(self):
+        def encode(args, **kwargs):
+            self.assertNotIn("-t", args)
+            self.assertNotIn("timeout", kwargs)
+            self.assertIn("-rw_timeout", args)
+            Path(args[-1]).write_bytes(bytes(2048))
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(dashboard_music, "CACHE", Path(tmp)), \
+                patch.dict(sys.modules, {"imageio_ffmpeg": Mock()}), \
+                patch.object(subprocess, "run", side_effect=encode):
+            self.assertTrue(dashboard_music.prepare("https://example.com/set.mp3").is_file())
+
     def test_single_variant(self):
         master = dashboard_music.master("snow-night-dash", Path("music-abc.m3u8")).decode()
         self.assertIn('DEFAULT=YES,AUTOSELECT=YES,URI="music-abc.m3u8"', master)

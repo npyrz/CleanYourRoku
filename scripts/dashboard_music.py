@@ -11,8 +11,25 @@ from local_env import ROOT
 import sky_loop
 
 CACHE = ROOT / "build" / "dashboard-music"
+MP3_BITRATE = 160_000
 READY = {}
 SOUNDTRACK = None
+
+
+def download(url, work):
+    """Fetch a finite set, including all HLS fragments, before encoding it."""
+    duration = subprocess.check_output(
+        [sys.executable, "-m", "yt_dlp", "--ignore-config", "--no-playlist",
+         "--playlist-items", "1", "--match-filter", "!is_live",
+         "--socket-timeout", "30", "--no-skip-unavailable-fragments",
+         "--concurrent-fragments", "4", "--no-progress", "--no-simulate",
+         "--print", "after_move:%(duration)s", "--fixup", "never",
+         "-f", "bestaudio/best", "-o", "source.media", "--", url],
+        cwd=work, text=True, stderr=subprocess.DEVNULL).strip()
+    source = work / "source.media"
+    if not source.is_file():
+        raise ValueError("No downloadable recording")
+    return source, None if duration == "NA" else float(duration)
 
 
 def prepare(url):
@@ -26,30 +43,32 @@ def prepare(url):
     dest = CACHE / name
     if dest.is_file():
         return dest
+    direct = parsed.path.lower().endswith(".mp3")
+    if not direct and not any(host == site or host.endswith("." + site)
+                              for site in ("youtube.com", "youtu.be", "soundcloud.com")):
+        raise ValueError("Unsupported track host")
     import imageio_ffmpeg
-    source = url
-    if not parsed.path.lower().endswith(".mp3"):
-        if not any(host == site or host.endswith("." + site)
-                   for site in ("youtube.com", "youtu.be", "soundcloud.com")):
-            raise ValueError("Unsupported track host")
-        source = subprocess.check_output(
-            [sys.executable, "-m", "yt_dlp", "--ignore-config", "--no-playlist",
-             "--playlist-items", "1", "-f", "bestaudio/best", "-g", "--", url],
-            text=True, stderr=subprocess.DEVNULL, timeout=75).strip()
-        if not source.startswith("https://") or "\n" in source:
-            raise ValueError("No playable stream")
     CACHE.mkdir(parents=True, exist_ok=True)
-    temp = dest.with_suffix(".part")
-    try:
-        subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-nostdin", "-y",
-                        "-protocol_whitelist", "https,tls,tcp,crypto", "-i", source,
-                        "-vn", "-map_metadata", "-1", "-t", "3600", "-b:a", "160k", "-ar", "48000", "-ac", "2",
-                        "-f", "mp3", str(temp)], check=True, timeout=300, stderr=subprocess.DEVNULL)
-        if temp.stat().st_size < 1024:
-            raise ValueError("Empty audio")
+    with TemporaryDirectory(dir=CACHE) as tmp:
+        work = Path(tmp)
+        temp = work / name
+        if direct:
+            source, duration = url, None
+            options = ["-protocol_whitelist", "https,tls,tcp,crypto", "-rw_timeout", "30000000", "-f", "mp3"]
+        else:
+            source, duration = download(url, work)
+            options = ["-protocol_whitelist", "file"]
+        # Only publish a complete, constant-bitrate MP3. The network timeout
+        # applies to stalled reads and leaves long recordings time to finish.
+        subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-nostdin", "-xerror",
+                        *options, "-i", str(source), "-vn", "-map_metadata", "-1",
+                        "-b:a", str(MP3_BITRATE), "-ar", "48000", "-ac", "2", "-f", "mp3", str(temp)],
+                       check=True, stderr=subprocess.DEVNULL)
+        size = temp.stat().st_size
+        # Allow for rounded provider metadata and encoder padding.
+        if size < 1024 or (duration is not None and size * 8 / MP3_BITRATE < duration - 2):
+            raise ValueError("Incomplete audio")
         temp.replace(dest)
-    finally:
-        temp.unlink(missing_ok=True)
     return dest
 
 
@@ -75,7 +94,7 @@ def soundtrack(tracks):
                         "-c:a", "aac", "-b:a", "160k", "-output_ts_offset", "0.088",
                         "-f", "hls", "-hls_time", "4", "-hls_playlist_type", "vod",
                         "-hls_segment_filename", f"{key}-%05d.ts", playlist.name],
-                       cwd=work, check=True, timeout=3600, stderr=subprocess.DEVNULL)
+                       cwd=work, check=True, stderr=subprocess.DEVNULL)
         if not sky_loop.segments((work / playlist.name).read_text()):
             raise ValueError("No audio segments")
         (work / "tracks.txt").unlink()
