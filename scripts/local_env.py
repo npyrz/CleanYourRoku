@@ -8,6 +8,7 @@ of git, so a fork never carries them.
 """
 from __future__ import annotations
 
+from home_config import settings
 from functools import lru_cache
 import os
 from pathlib import Path
@@ -64,6 +65,6 @@ def zone():
     """Time zone for every time on the dashboard, whatever the relay PC's own clock is set to."""
     try:
         from zoneinfo import ZoneInfo
-        return ZoneInfo(env("PANEL_TIMEZONE", "America/Chicago"))
+        return ZoneInfo(env("PANEL_TIMEZONE", settings().get("location", {}).get("timezone", "America/Chicago")))
     except Exception:  # Windows needs the tzdata package; without it, use this PC's zone
         return None

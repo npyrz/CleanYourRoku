@@ -106,10 +106,4 @@ The sample videos and songs use [Jellyfin](jellyfin.md), so they won't play unti
 
 ## Don't want My Channel?
 
-Delete this entry from the app list in `components/HomeScene.xml`:
-
-```brightscript
-[m.ch.name, "mychannel"],
-```
-
-It's your home screen. That's the point.
+My Channel is optional. Include `["My Album", "mychannel"]` in your [custom catalog](../README.md#apps-and-location) to show it, or leave it out to hide it.

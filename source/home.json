@@ -1,0 +1,26 @@
+{
+    "apps": [
+        ["Netflix", "12"],
+        ["Prime Video", "13"],
+        ["Hulu", "2285"],
+        ["Peacock TV", "593099"],
+        ["Sling TV - Live Sports, News, Shows + Freestream", "46041"],
+        ["YouTube", "837"],
+        ["The Roku Channel", "151908"],
+        ["Kids & Family on The Roku Channel", "606242"],
+        ["Disney Plus", "291097"],
+        ["Paramount Plus", "31440"],
+        ["HBO Max", "61322"],
+        ["Tubi - Free Movies & TV", "41468"],
+        ["CBS Sports Stream & Watch Live", "17112"],
+        ["Apple TV", "551012"],
+        ["ESPN", "34376"],
+        ["CBS", "619667"],
+        ["NBA", "73249"],
+        ["CBS News", "27536"],
+        ["Spotify Music", "22297"],
+        ["YouTube TV", "195316"],
+        ["Backdrops", "773622"]
+    ],
+    "location": {"city": "Chicago", "latitude": 41.8781, "longitude": -87.6298, "timezone": "America/Chicago"}
+}

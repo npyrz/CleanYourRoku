@@ -4,7 +4,7 @@ sub lpInit()
     m.lpPanel = m.top.findNode("livePanel")
     m.lpMenu = m.top.findNode("livePanelMenu")
     m.lpMenuRows = m.top.findNode("livePanelMenuRows")
-    m.lpLabels = { weather: "Weather", ai: "AI usage", positions: "My bets", markets: "Live odds", marketnews: "Market news", stocks: "Stocks", crypto: "Crypto", scores: "Scores", tech: "Tech news", ainews: "AI news", sports: "Sports news", local: "Chicago", news: "Top stories", hn: "Hacker News" }
+    m.lpLabels = { weather: "Weather", ai: "AI usage", positions: "My bets", markets: "Live odds", marketnews: "Market news", stocks: "Stocks", crypto: "Crypto", scores: "Scores", tech: "Tech news", ainews: "AI news", sports: "Sports news", local: m.city, news: "Top stories", hn: "Hacker News" }
     m.lpOrder = ["weather", "marketnews", "stocks", "scores", "tech", "positions", "markets", "crypto", "ainews", "sports", "local", "news", "hn", "ai"]
     m.lpEnabled = {}
     for each key in m.lpOrder
@@ -104,15 +104,16 @@ sub lpReceive()
         m.dash.online = m.lpOnline
         m.dash.data = m.lpData
     end if
+    dbMusicSync()
     crSky()
 end sub
 
 sub lpWeather(kind as String, temp as Integer, fallback as Boolean)
     if m.lpPanel = invalid then return
     if fallback then
-        m.lpWeather = { title: "Chicago weather is updating", detail: "Waiting for current conditions" }
+        m.lpWeather = { title: m.city + " weather is updating", detail: "Waiting for current conditions" }
     else
-        m.lpWeather = { title: "Chicago  ·  " + temp.ToStr() + Chr(176) + "F  ·  " + crWeatherWord(kind),
+        m.lpWeather = { title: m.city + "  ·  " + temp.ToStr() + Chr(176) + "F  ·  " + crWeatherWord(kind),
             detail: "Open-Meteo" }
     end if
     if m.lpCategory = "weather" or m.lpCategory = "" then lpNext(false)
@@ -124,7 +125,7 @@ end sub
 function lpCards(key as String) as Object
     if key = "weather" then
         if m.lpWeather <> invalid then return [m.lpWeather]
-        return [{ title: "Chicago", detail: "Loading current weather" }]
+        return [{ title: m.city, detail: "Loading current weather" }]
     end if
     feed = m.lpData[key]
     if Type(feed) <> "roAssociativeArray" then return []
@@ -321,7 +322,7 @@ end sub
 
 ' "Market news" reads better as "market news" mid-sentence; names keep their capitals.
 function lpLower(label as String) as String
-    for each word in ["AI ", "Chicago", "Hacker"]
+    for each word in ["AI ", m.city, "Hacker"]
         if Left(label, Len(word)) = word then return label
     end for
     return LCase(Left(label, 1)) + Mid(label, 2)

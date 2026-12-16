@@ -10,6 +10,7 @@
 
 ## What this fork adds
 
+- [Favorite apps and local weather](#apps-and-location), [dashboard music](#dashboard-music) and [automatic launch on wake](docs/live-panel.md#open-cleanyourroku-when-the-tv-turns-on)
 - **A moving Chicago skyline** behind Home that follows the real weather and time of day
 - **A full-screen dashboard** for when nothing is playing: stocks, crypto, live scores, market, AI, tech and sports news, weather, Polymarket, and how much of your Claude and Codex plans is left
 - **A frosted-glass look** for Home, the dashboard and Settings, with an optional news ticker
@@ -93,7 +94,7 @@ The v2 grid scrolls four tiles at a time. These are the remaining pages:
 
 </details>
 
-Early test builds were called **Dreamer TV**, which is why that name appears on the tile in these screenshots. The launcher is now simply CleanYourRoku. The current build lists 20 apps plus the My Album tile, and you choose your own.
+Early test builds were called **Dreamer TV**, which is why that name appears on the tile in these screenshots. The launcher is now simply CleanYourRoku. The default grid has 21 apps. My Album is optional.
 
 Why show the whole arc: the early versions were rough, and that's on purpose. Building in small steps made it easy to check each change against the question "is this what I actually want to see?"
 
@@ -116,6 +117,50 @@ Why show the whole arc: the early versions were rough, and that's on purpose. Bu
 | [scripts/](scripts/) | Helper scripts (Python) that talk to the TV over your Wi-Fi network. | Yes |
 
 ---
+
+## Apps and location
+
+Skip this section to keep the [original 21 apps in order](source/home.json) and Chicago weather. Copy [config.example.json](config.example.json) to **`config.local.json`** at the repository root to customize them. All top-level fields are optional. For example, to put YouTube and Netflix first and hide Hulu, save this file.
+
+```json
+{
+  "favorites": ["837", "12"],
+  "hidden": ["2285"],
+  "location": {
+    "city": "Seattle",
+    "latitude": 47.6062,
+    "longitude": -122.3321,
+    "timezone": "America/Los_Angeles"
+  }
+}
+```
+
+- **Favorites** appear once, in the order given. The remaining apps follow in their original order. Home fits six apps per row. Hidden IDs win over favorites. These settings only change the grid and leave installed apps and logins alone.
+- **Custom catalog**. To replace the entire list, add `"apps": [["YouTube", "837"], ["Netflix", "12"]]` and use only IDs from that list in favorites and hidden. Use strings for IDs and keep at least one app visible. Add `["My Album", "mychannel"]` for [My Channel](docs/my-channel.md).
+- **Location**. Use your city's approximate center and IANA time zone. The TV sends the coordinates to Open-Meteo for weather and daylight. Set the Roku clock to the same zone for hourly forecasts. The skyline footage still depicts Chicago. Location is manual so no IP lookup is needed.
+- **Relay**. Copy the same file to the relay root and restart it for local news and time. Chicago uses Block Club Chicago. Other cities use a Google News city search. Set `"localFeed"` to an HTTPS RSS URL to choose a source instead. Set `"teams": ["SEA", "UW"]` to prioritize ESPN abbreviations. Outside Chicago there are no preset teams. An existing `PANEL_TIMEZONE` overrides the configured zone.
+
+Run Step 3 for new logos, then Steps 4 and 5 after any change to apps or weather. To reset, remove the local file from both computers, rebuild, reinstall and restart the relay. Git ignores both local configs. Keep your built zip private because it contains the selected city, coordinates, apps and relay connection.
+
+## Dashboard music
+
+On the [relay computer](docs/live-panel.md), install the optional dependencies with `python3 -m pip install -U yt-dlp imageio-ffmpeg`. Copy [music.example.json](music.example.json) to **`music.local.json`** beside `.env`. Add individual links in playback order, replacing these placeholders with tracks you have permission to download and play.
+
+```json
+{
+  "tracks": [
+    "https://www.youtube.com/watch?v=VIDEO_ID",
+    "https://soundcloud.com/ARTIST/TRACK",
+    "https://example.com/song.mp3",
+    {"spotify": "https://open.spotify.com/track/ID", "audio": "https://example.com/authorized.mp3"}
+  ]
+}
+```
+
+Restart the relay after editing. No TV rebuild is needed for playlist changes. The relay prepares each track in order, caches up to one hour per track in `build/dashboard-music/`, and skips unavailable links. Only ready tracks appear on the TV. Public YouTube and SoundCloud links depend on source availability and yt-dlp support. Some YouTube links require a JavaScript runtime and updated yt-dlp. Spotify share links are references only. Supply a playable alternate `audio` URL or the track is skipped.
+
+Press **Play/Pause** on Home to open the dashboard or let it open when idle. Tracks advance automatically and repeat the list. Use the TV volume and mute buttons. **Back** stops playback. The dashboard uses a still background during music because the Roku shares a player with the skyline video. An empty `tracks` list or missing file keeps it silent with the usual moving scene. Remove cached files with the relay stopped if you want to clear old audio.
+
 
 ## Install
 
@@ -149,19 +194,19 @@ Want the original without the dashboard? Clone `https://github.com/uxdreamer/Cle
 
 ### Step 3: Choose your apps and pull their logos
 
-List the apps installed on your Roku:
+Use Python 3.10 or newer. Install dependencies with `python3 -m pip install pillow tzdata`, then list the apps installed on your Roku:
 
 ```bash
 python3 scripts/pull_logos.py --roku <ROKU_IP> --list
 ```
 
-Put the ones you want, in the order you want, in `m.apps` near the top of `components/HomeScene.xml`. Each entry is `["Name to show", "Roku app ID"]`. Then pull their logos:
+Choose your [favorites, hidden apps and city](#apps-and-location) or keep the defaults. Then pull their logos.
 
 ```bash
 python3 scripts/pull_logos.py --roku <ROKU_IP>
 ```
 
-Why pull them yourself: app logos are other companies' trademarks, so they aren't in this repo. `pull_logos.py` asks your own Roku for the icons of the apps you listed and saves them to `images/` on your computer. `.gitignore` keeps them out of Git. Until you run it, app tiles stay blank, and any listed app that isn't installed on your Roku gets skipped.
+Why pull them yourself: app logos are other companies' trademarks, so they aren't in this repo. `pull_logos.py` asks your own Roku for the icons of the apps you listed and saves them to `images/` on your computer. `.gitignore` keeps them out of Git. Until you run it, app tiles stay blank, and the logo downloader skips apps that aren't installed. Hide those IDs to remove blank tiles.
 
 For rounded corners that match the launcher's tiles, install Pillow first (`pip3 install pillow`). Without it, the logos still work but stay square.
 
@@ -172,7 +217,6 @@ If you get a 403 error, see the [FAQ](docs/faq.md#i-get-a-403-error).
 From the repo folder:
 
 ```bash
-pip3 install pillow   # once
 python3 scripts/build_zip.py
 ```
 

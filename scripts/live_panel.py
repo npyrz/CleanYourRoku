@@ -26,10 +26,12 @@ from urllib.parse import quote
 from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 from xml.etree import ElementTree
 
+from home_config import settings
 from local_env import ROOT, env, load_env, zone
 
 load_env()  # secrets come from the git-ignored .env or real environment variables
 
+import dashboard_music  # noqa: E402
 import ai_usage  # noqa: E402
 import panel_art  # noqa: E402
 import polymarket_us  # noqa: E402
@@ -468,12 +470,19 @@ def market_news(symbols):
 def sports_news():
     return mixed(("https://www.espn.com/espn/rss/news", "ESPN"),
                  ("https://www.espn.com/espn/rss/nfl/news", "ESPN NFL"),
-                 ("https://www.chicagobears.com/rss/news", "Chicago Bears"),
                  ("https://www.espn.com/espn/rss/nba/news", "ESPN NBA"))
 
 
-def chicago_news():
-    return rss("https://blockclubchicago.org/feed/", "Block Club Chicago")
+PROFILE = settings()
+CITY = PROFILE.get("location", {}).get("city", "Chicago")
+
+
+def local_news():
+    if PROFILE.get("localFeed"):
+        return rss(PROFILE["localFeed"], CITY)
+    if CITY == "Chicago":
+        return rss("https://blockclubchicago.org/feed/", "Block Club Chicago")
+    return rss("https://news.google.com/rss/search?q=" + quote(CITY + " local news"), CITY)
 
 
 NEWS_FEEDS = ("marketnews", "ainews", "tech", "sports", "local", "news", "hn")
@@ -504,7 +513,7 @@ SCORE_LEAGUES = {
     "cfb": ("football/college-football", "CFB"),
 }
 # Teams shown first; college games only appear when one of these plays (there are hundreds).
-HOME_TEAMS = {"CHI", "CHW", "CHC", "ILL", "NU", "DEP", "LUC"}
+HOME_TEAMS = set(PROFILE.get("teams", ["CHI", "CHW", "CHC", "ILL", "NU", "DEP", "LUC"] if CITY == "Chicago" else []))
 
 
 def scores(leagues):
@@ -630,6 +639,7 @@ class Feeds:
             if key in data:
                 data[key] = {**data[key], "cards": with_pictures(data[key]["cards"])}
         data["videos"] = videos()
+        data["music"] = list(dashboard_music.READY)
         data["serverTime"] = int(time.time())
         return data
 
@@ -673,7 +683,7 @@ class Feeds:
             "ainews": (600, ai_news),
             "tech": (600, tech_news),
             "sports": (600, sports_news),
-            "local": (600, chicago_news),
+            "local": (600, local_news),
             "hn": (600, hacker_news),
             "scores": (60, lambda: scores(pick_leagues(config))),
             "status": (300, service_status),
@@ -852,6 +862,11 @@ def main():
             if not secrets.compare_digest(path[:len(prefix)].encode(), prefix.encode()):
                 return self.refuse()
             name = path[len(prefix):]
+            if name in dashboard_music.READY:
+                try:
+                    return self.media_bytes(dashboard_music.READY[name].read_bytes(), "audio/mpeg")
+                except OSError:
+                    return self.refuse()
             if MEDIA_NAME.fullmatch(name):
                 turn = re.fullmatch(r"pass=(\d{1,5})", query)
                 return self.video(name, int(turn.group(1)) if turn else 0)
@@ -871,6 +886,9 @@ def main():
                 data = sky_loop.moved(data, turn, VIDEO_DIR / (name.rsplit("-", 1)[0] + ".m3u8"))
             except (OSError, IndexError):
                 return self.refuse()
+            self.media_bytes(data, "video/mp2t")
+
+        def media_bytes(self, data, kind):
             size = len(data)
             first, last = 0, size - 1
             wanted = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range") or "")
@@ -886,7 +904,7 @@ def main():
                 self.send_header("Content-Range", f"bytes {first}-{last}/{size}")
             else:
                 self.send_response(200)
-            self.send_header("Content-Type", "video/mp2t")
+            self.send_header("Content-Type", kind)
             self.send_header("Accept-Ranges", "bytes")
             self.send_header("Cache-Control", "max-age=86400")
             self.send_header("Content-Length", str(last - first + 1))
@@ -936,6 +954,7 @@ def main():
             time.sleep(4)
     with server:
         THUMBS.prune()
+        threading.Thread(target=dashboard_music.load, daemon=True).start()
         if env("ROKU_LAUNCH_ON_WAKE") == "1":
             threading.Thread(target=watch_power, args=(tv,), daemon=True).start()
         threading.Thread(target=feeds.refresh, daemon=True).start()

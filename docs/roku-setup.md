@@ -82,29 +82,7 @@ After installing, the launcher shows up in your Roku's app list as **CleanYourRo
 
 ## 5. Make it yours: edit the app list
 
-The launcher shows whatever apps are listed in `components/HomeScene.xml`:
-
-```brightscript
-m.apps = [
-    [m.ch.name, "mychannel"], ["YouTube", "837"], ["Netflix", "12"], ...
-]
-```
-
-Each entry is `["Name to show", "Roku app ID"]`.
-
-**Find your apps' IDs:**
-
-```bash
-python3 scripts/pull_logos.py --roku <ROKU_IP> --list
-```
-
-This prints every app installed on your Roku with its ID. Add the ones you want, remove the ones you don't, and put them in **the order you choose**.
-
-**Why this matters:** this list is the whole point. On Roku's home screen, an algorithm decides what comes first. Here, you do. Whatever's on this list is what you see, nothing else.
-
-> The first entry, `"mychannel"`, is **My Channel**: a personal tile that opens your own Family, Photos, Videos, Recipes, Music, Links and About pages instead of an app. Its label is `name` from `mychannel.json` (My Album in this repo). Make it yours with [my-channel.md](my-channel.md), or delete that line to leave it out.
-
----
+Use [Apps and location](../README.md#apps-and-location) to customize `config.local.json`. Run `python3 scripts/pull_logos.py --roku <ROKU_IP> --list` for installed IDs. Leave the file out for the original order.
 
 ## 6. Pull your app logos
 

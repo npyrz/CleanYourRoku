@@ -24,7 +24,7 @@ When someone asks for help setting up, walk them through it in this order. Confi
 
 1. **Step 0: privacy settings** ([docs/roku-privacy-settings.md](docs/roku-privacy-settings.md)). No code needed. Always offer this first, even if they came for the launcher.
 2. **Developer mode** ([docs/roku-setup.md](docs/roku-setup.md#1-turn-on-developer-mode)). They press the button sequence on their remote and tell you the Roku's IP.
-3. **Choose their apps.** Run `python3 scripts/pull_logos.py --roku <ROKU_IP> --list`, show them the list, and ask which apps they want, in what order. Edit `m.apps` in `components/HomeScene.xml`.
+3. **Choose their apps.** Run `python3 scripts/pull_logos.py --roku <ROKU_IP> --list`, show them the list, and ask which apps they want, in what order. Use `config.local.json` as documented in README.md.
 4. **Pull logos.** `python3 scripts/pull_logos.py --roku <ROKU_IP>`
 5. **Build the zip** with `python3 scripts/build_zip.py`, as in [docs/roku-setup.md](docs/roku-setup.md#3-build-the-zip). It packs only the app, with `manifest` at the top level of the zip.
 6. **Install** with Delete → Upload → Install on `http://<ROKU_IP>`. **Let them enter the `rokudev` password themselves.** Don't ask them to paste it into the chat.
@@ -55,7 +55,7 @@ manifest                  App metadata (title, version, icons)
 source/main.brs           Entry point: creates HomeScene
 source/jellyfin.json      Music button settings (placeholders only; the build fills in real values)
 mychannel.json            My Channel content (made-up sample family, photos, videos, recipes, music, links); people edit this, not code
-components/HomeScene.xml  App grid, app list (m.apps), clock and weather, skyline video, top bar (Dashboard, Settings, Music) and pop-ups, My Channel page, key handling
+components/HomeScene.xml  App grid (catalog in source/home.json), clock and weather, skyline video, top bar (Dashboard, Settings, Music) and pop-ups, My Channel page, key handling
 components/JellyfinTask.xml  Task that asks Jellyfin for songs and playlists (key sent in the Authorization header)
 components/Launcher.xml   Task that opens the selected app (roAppManager.LaunchApp)
 components/AppTile.xml    One grid tile (the app's logo, focus ring and shadow)

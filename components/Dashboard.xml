@@ -22,6 +22,8 @@
 <script type="text/brightscript" uri="pkg:/components/Theme.brs" />
 <script type="text/brightscript"><![CDATA[
 sub init()
+    homeConfig = ParseJson(ReadAsciiFile("pkg:/source/home.json"))
+    m.city = homeConfig.location.city
     m.C = uiColours()
     m.tick = 0
     m.serial = 0
@@ -30,7 +32,7 @@ sub init()
     m.leftNews = [["marketnews", 0], ["local", 0], ["marketnews", 1], ["news", 0]]
     m.rightNews = [["tech", 0], ["sports", 0], ["ainews", 0], ["hn", 0], ["tech", 1], ["sports", 1], ["ainews", 1]]
     m.sections = {
-        marketnews: { title: "Markets", colour: m.C.green }, local: { title: "Chicago", colour: m.C.cyan },
+        marketnews: { title: "Markets", colour: m.C.green }, local: { title: m.city, colour: m.C.cyan },
         news: { title: "Top Stories", colour: m.C.pink }, tech: { title: "Tech", colour: m.C.blue },
         sports: { title: "Sports", colour: m.C.orange }, ainews: { title: "AI", colour: m.C.purple },
         hn: { title: "Hacker News", colour: m.C.orange }
@@ -476,14 +478,14 @@ end function
 sub drawWeather(g as Object, c as Object, plan as Object)
     w = plan.w
     if w = invalid or w.temp = invalid then
-        dbText(g, "Chicago", 28, 20, 250, "bold", 26, m.C.text)
+        dbText(g, m.city, 28, 20, 250, "bold", 26, m.C.text)
         dbText(g, "Weather is loading", 28, 60, 350, "medium", 21, m.C.faint)
         return
     end if
     day = 1
     if dbStr(w.day) = "0" then day = 0
     deg = Chr(176)
-    dbText(g, "Chicago", 28, 20, 250, "bold", 26, m.C.text)
+    dbText(g, m.city, 28, 20, 250, "bold", 26, m.C.text)
     dbText(g, dbStr(w.temp) + deg, 25, 48, 260, "display", 92, m.C.text)
     dbPic(g, uiWeatherIcon(dbStr(w.kind), day), c.w - 128, 24, 104, 104)
     dbText(g, dbStr(w.word), 28, 163, 210, "bold", 23, m.C.text)

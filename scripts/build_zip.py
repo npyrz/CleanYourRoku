@@ -22,6 +22,7 @@ import zipfile
 
 from PIL import Image, ImageDraw
 
+from home_config import home
 from local_env import env, load_env
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -79,13 +80,16 @@ def files():
 
 def main():
     OUT.parent.mkdir(exist_ok=True)
+    config = json.dumps(home(), ensure_ascii=False).encode()
     count = 0
     with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as z:
         for path in files():
             name = path.relative_to(ROOT).as_posix()
             if any(fnmatch.fnmatch(name, pat) for pat in SKIP):
                 continue
-            if name == "source/live-panel.json":
+            if name == "source/home.json":
+                data = config
+            elif name == "source/live-panel.json":
                 data = live_panel_config()
             elif fnmatch.fnmatch(name, "images/app_*.png") and name not in ("images/app_uxd.png", "images/app_family.png"):
                 data = rounded_logo(path)

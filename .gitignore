@@ -259,3 +259,7 @@ images/mychannel/qr_*.png
 
 # The blank template is safe to commit; .env itself never is
 !.env.example
+
+# Private launcher preferences and city
+/config.local.json
+/music.local.json

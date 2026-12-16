@@ -9,29 +9,9 @@
 sub init()
     print "CLEANYOURROKU STARTED"
     m.ch = loadMyChannel()
-    m.apps = [
-        ["Netflix", "12"],
-        ["Prime Video", "13"],
-        ["Hulu", "2285"],
-        ["Peacock TV", "593099"],
-        ["Sling TV - Live Sports, News, Shows + Freestream", "46041"],
-        ["YouTube", "837"],
-        ["The Roku Channel", "151908"],
-        ["Kids & Family on The Roku Channel", "606242"],
-        ["Disney Plus", "291097"],
-        ["Paramount Plus", "31440"],
-        ["HBO Max", "61322"],
-        ["Tubi - Free Movies & TV", "41468"],
-        ["CBS Sports Stream & Watch Live", "17112"],
-        ["Apple TV", "551012"],
-        ["ESPN", "34376"],
-        ["CBS", "619667"],
-        ["NBA", "73249"],
-        ["CBS News", "27536"],
-        ["Spotify Music", "22297"],
-        ["YouTube TV", "195316"],
-        ["Backdrops", "773622"]
-    ]
+    homeConfig = ParseJson(ReadAsciiFile("pkg:/source/home.json"))
+    m.apps = homeConfig.apps
+    m.city = homeConfig.location.city
     content = CreateObject("roSGNode", "ContentNode")
     for each a in m.apps
         item = content.CreateChild("ContentNode")
@@ -2779,7 +2759,7 @@ sub crOnAppFocus()
     m.idle.Mark()
 end sub
 
-' ===== Chicago weather and the skyline behind everything =====
+' ===== Local weather and the skyline behind everything =====
 ' With the relay on, a real skyline loop plays behind Home and the dashboard, picked by the
 ' weather and the time of day (crScene). Its frosted cards are part of the video, so Home and
 ' the dashboard each have their own version. Without the relay, a still photo takes over and
@@ -2940,7 +2920,7 @@ sub crWeatherApply(kind as String, temp as Integer, day as Integer, fallback as 
     m.crWeatherKind = kind
     m.crWeatherIsDay = day
     if fallback then
-        m.crWeatherText.text = "Chicago"
+        m.crWeatherText.text = m.city
         m.crWeatherIcon.visible = false
     else
         m.crWeatherText.text = temp.ToStr() + Chr(176) + "  " + crWeatherWord(kind)
@@ -3006,7 +2986,7 @@ sub crSkyInit()
     m.skyStart.observeField("fire", "crSkyPlay")
 end sub
 
-' Which Chicago to show: the weather, day or night, and the golden hour when the sky is clear enough.
+' Which skyline to show: the weather, day or night, and the golden hour when the sky is clear enough.
 function crScene() as String
     kind = m.crWeatherKind
     if kind = "golden" then return "golden"
@@ -3036,6 +3016,7 @@ sub crSky()
         st = m.crAudio.state
         if st = "playing" or st = "buffering" or st = "paused" then busy = true
     end if
+    if m.dbPlaying = true then busy = true
     held = false
     if m.skyHold <> invalid then held = m.skyHold.TotalSeconds() < 45
     if m.lpOnline = true and not busy and not held and (m.crWeatherLoaded or m.crWeatherFail or m.crForce <> invalid) then
@@ -3319,6 +3300,10 @@ sub crSideInit()
     m.crPop = m.top.findNode("crPop")
     m.crPopList = m.top.findNode("crPopList")
     m.crPopList.observeField("itemSelected", "crOnSongPick")
+    m.dbAudio = m.top.findNode("dbAudio")
+    m.dbAudio.observeField("state", "dbAudioState")
+    m.dbTracks = []
+    m.dbPlaying = false
     m.crAudio = m.top.findNode("crAudio")
     m.crAudio.observeField("state", "crOnAudioState")
     m.crNow = m.top.findNode("crNow")
@@ -3343,6 +3328,58 @@ sub crSideInit()
 end sub
 
 ' ===== Dashboard (components/Dashboard.xml) =====
+sub dbMusicStop()
+    if not m.dbPlaying then return
+    m.dbPlaying = false
+    m.dbAudio.control = "stop"
+end sub
+
+sub dbMusicSync()
+    if not m.dashOpen then return
+    if not m.lpOnline or Type(m.lpData.music) <> "roArray" then
+        dbMusicStop()
+        return
+    end if
+    m.dbTracks = m.lpData.music
+    if m.dbTracks.Count() = 0 then
+        dbMusicStop()
+        return
+    end if
+    if m.dbPlaying or m.dbFailed >= m.dbTracks.Count() then return
+    if m.crAudio.state = "playing" or m.crAudio.state = "paused" or m.crAudio.state = "buffering" then return
+    m.dbIndex = 0
+    dbPlayTrack()
+end sub
+
+sub dbPlayTrack()
+    m.dbPlaying = true
+    crSky()
+    song = CreateObject("roSGNode", "ContentNode")
+    song.url = m.lpMedia + m.dbTracks[m.dbIndex]
+    song.streamFormat = "mp3"
+    m.dbAudio.content = song
+    m.dbAudio.control = "play"
+end sub
+
+sub dbAudioState()
+    if not m.dashOpen or not m.dbPlaying then return
+    state = m.dbAudio.state
+    if state = "finished" then
+        m.dbFailed = 0
+    else if state = "error" then
+        m.dbFailed = m.dbFailed + 1
+        if m.dbFailed >= m.dbTracks.Count() then
+            dbMusicStop()
+            crSky()
+            return
+        end if
+    else
+        return
+    end if
+    m.dbIndex = (m.dbIndex + 1) mod m.dbTracks.Count()
+    dbPlayTrack()
+end sub
+
 sub dbOpen()
     if m.dashOpen then return
     m.dashOpen = true
@@ -3354,6 +3391,8 @@ sub dbOpen()
     m.dash.visible = true
     m.dash.active = true
     m.dash.setFocus(true)
+    m.dbFailed = 0
+    dbMusicSync()
     crSky()
     lpSync()
     lpFetch()
@@ -3361,6 +3400,7 @@ end sub
 
 sub dbClose()
     m.dashOpen = false
+    dbMusicStop()
     m.dash.active = false
     m.dash.visible = false
     m.homeUi.visible = true
@@ -3818,6 +3858,7 @@ end function
     <Animation id="skyHomeFade" easeFunction="inOutQuad"><FloatFieldInterpolator key="[0.0, 1.0]" keyValue="[0.0, 1.0]" fieldToInterp="skyHome.opacity" /></Animation>
     <Animation id="skyDashFade" easeFunction="inOutQuad"><FloatFieldInterpolator key="[0.0, 1.0]" keyValue="[0.0, 1.0]" fieldToInterp="skyDash.opacity" /></Animation>
     <Timer id="skyStart" duration="0.4" repeat="false" />
+    <Audio id="dbAudio" />
     <Audio id="crAudio" />
     <Timer id="crClockTimer" repeat="true" duration="15" />
 
@@ -3829,7 +3870,7 @@ end function
         <Label id="crNow" translation="[132,154]" width="900" color="0x64D2FFFF" />
         <Label id="crClock" translation="[1390,36]" width="400" horizAlign="right" color="0xFFFFFFFF" />
         <Poster id="crWeatherIcon" translation="[1600,118]" width="46" height="46" visible="false" />
-        <Label id="crWeatherText" translation="[1690,116]" height="46" vertAlign="center" color="0xEBEBF5D9" text="Chicago" />
+        <Label id="crWeatherText" translation="[1690,116]" height="46" vertAlign="center" color="0xEBEBF5D9" text="" />
         <Group id="crSideBtns" translation="[700,54]" focusable="true" />
         <Poster id="homeGlass" translation="[130,430]" width="1660" height="474" uri="pkg:/images/ui/r44.9.png" blendColor="0x14181FD0" />
         <Poster translation="[130,430]" width="1660" height="474" uri="pkg:/images/ui/edge44.9.png" blendColor="0xFFFFFF26" />

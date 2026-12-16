@@ -1,6 +1,6 @@
 """Pull app icons from your own Roku for the CleanYourRoku launcher.
 
-Reads the app list in components/HomeScene.xml, asks your Roku for each app's
+Reads the configured launcher app list, asks your Roku for each app's
 icon over the local network (ECP, port 8060), and saves them as
 images/app_<id>.png. Logos stay on your machine; .gitignore keeps them out of
 the repo.
@@ -14,11 +14,11 @@ Uses the Python standard library. On a Mac, non-PNG icons are converted with sip
 If Pillow is installed (pip3 install pillow), each logo also gets rounded corners
 (7% of its width) to match the launcher's tiles. Without it, logos stay square.
 """
-import argparse, os, re, shutil, subprocess, sys, urllib.error, urllib.request
+from home_config import home
+import argparse, os, shutil, subprocess, sys, urllib.error, urllib.request
 import xml.etree.ElementTree as ET
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SCENE = os.path.join(ROOT, "components", "HomeScene.xml")
 IMAGES = os.path.join(ROOT, "images")
 CORNER = 0.07  # corner radius as a share of the logo's width, same as the launcher's tiles
 
@@ -58,11 +58,6 @@ def installed(roku):
     body, _ = get(roku, "/query/apps")
     return {a.get("id"): a.text for a in ET.fromstring(body).iter("app")}
 
-def launcher_apps():
-    # Matches entries like ["Netflix", "12"] in HomeScene.xml; numeric IDs only (skips the "uxd" tile)
-    with open(SCENE) as f:
-        return re.findall(r'\["([^"]+)",\s*"(\d+)"\]', f.read())
-
 def main():
     p = argparse.ArgumentParser(description="Pull app icons from your Roku for the CleanYourRoku launcher.")
     p.add_argument("--roku", default=os.environ.get("ROKU_IP"), help="your Roku's IP address")
@@ -79,7 +74,9 @@ def main():
 
     os.makedirs(IMAGES, exist_ok=True)
     rounded = None
-    for name, app_id in launcher_apps():
+    for name, app_id in home()["apps"]:
+        if app_id == "mychannel":
+            continue
         if app_id not in apps:
             print("skip   ", name, "(" + app_id + ") is not installed on this Roku")
             continue

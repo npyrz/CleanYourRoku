@@ -18,10 +18,10 @@
 
 **The dashboard** is for when nothing is playing. It fills the screen with frosted-glass cards:
 
-- Weather in Chicago: now, today's high and low, and the next few hours
+- Weather in your configured city: now, today's high and low, and the next few hours
 - AI usage: how much of your Claude and Codex plans is left (5 hours and week), plus tokens and cost for Claude Code, Codex and others
-- Live scores and upcoming games, Chicago teams first
-- Two news cards that rotate market, AI, tech, sports, Chicago, world and Hacker News stories, with pictures
+- Live scores and upcoming games, configured teams first
+- Two news cards that rotate market, AI, tech, sports, local, world and Hacker News stories, with pictures
 - Stocks with the day's chart, taking turns with crypto and the Fear & Greed index
 - Polymarket: your open bets, taking turns with live NFL, NBA, NHL and crypto odds
 - Small lights in the header for Claude, OpenAI and GitHub outages
@@ -49,14 +49,14 @@ A small relay on any always-on computer at home (a spare laptop is ideal) fetche
 | Stocks | Yahoo Finance (quotes may be delayed) | 2 min |
 | Crypto | Coinbase Exchange, 24h change | 90 s |
 | Fear & Greed | alternative.me | 30 min |
-| Scores | ESPN's public scoreboard: NFL, NBA, NHL, plus Chicago-area college games | 1 min * |
+| Scores | ESPN's public scoreboard: NFL, NBA, NHL, plus selected college teams | 1 min * |
 | Live odds | Polymarket events for each category | 3 min * |
 | My Polymarket | Polymarket US API with your key, or Polymarket Data API v2 for a polymarket.com wallet; read-only | 2 min * |
 | Market news | CNBC, and Yahoo Finance stories about the stocks you picked | 5 min |
 | AI news | TechCrunch AI | 10 min |
 | Tech news | The Verge, Ars Technica, CNBC Tech | 10 min |
-| Sports news | ESPN, Chicago Bears | 10 min |
-| World / Chicago | NPR / Block Club Chicago | 5 min / 10 min |
+| Sports news | ESPN | 10 min |
+| World / Local | NPR / configured RSS, Block Club Chicago or Google News | 5 min / 10 min |
 | Hacker News | Front page | 10 min * |
 | Service status | Claude, OpenAI and GitHub status pages | 5 min |
 
@@ -72,7 +72,7 @@ python3 scripts/live_panel.py --config build/live-panel.local.json
 
 That file holds optional [preferences](#preferences). The relay runs without it.
 
-Copy `scripts/`, your `.env` and `build/video/` to the computer that will run it. Then make it start by itself. On Windows, use Task Scheduler: run `pythonw.exe` with the command above **at startup**, **whether the user is logged on or not**, and restart on failure. Started that way it writes to `build/live-panel.log`.
+See [apps and location](../README.md#apps-and-location) and [dashboard music](../README.md#dashboard-music) for optional settings. Copy `scripts/`, your `.env`, `build/live-panel.local.json`, optional `config.local.json` and `music.local.json`, and `build/video/` to the computer that will run it. Then make it start by itself. On Windows, use Task Scheduler: run `pythonw.exe` with the command above **at startup**, **whether the user is logged on or not**, and restart on failure. Started that way it writes to `build/live-panel.log`.
 
 - **Reserve the addresses.** In your router, give the relay computer and the Roku fixed addresses. If either changes, the TV can't find the relay.
 - **Open one port, for one device.** Add a firewall rule for the relay's port (8769) that only allows the Roku's address. The relay also refuses anyone but the Roku, its own computer and your Tailscale network, and every request needs the token.
@@ -111,7 +111,7 @@ Every secret and local address comes from environment variables. Copy `.env.exam
 | `ROKU_IP`, `LIVE_PANEL_HOST`, `LIVE_PANEL_PORT` | Your Roku's address, and the address and port the TV uses to reach the relay |
 | `LIVE_PANEL_BIND` | Optional. The address the relay listens on, if it isn't `LIVE_PANEL_HOST`. `0.0.0.0` also answers on Tailscale |
 | `AI_USAGE` | Set to `push` when another PC sends the AI numbers (below) |
-| `PANEL_TIMEZONE` | Time zone for times and "today". Default `America/Chicago` |
+| `PANEL_TIMEZONE` | Time zone for times and "today". Overrides the configured location. Default `America/Chicago` |
 | `LIVE_PANEL_TOKEN` | 48 random hex characters; the Roku must send it to get any data |
 | `POLYMARKET_KEY_ID`, `POLYMARKET_SECRET_KEY` | Polymarket US key (written by `scripts/polymarket_us.py`) |
 | `POLYMARKET_WALLET` | A polymarket.com wallet address, if you use that site instead |
@@ -132,7 +132,7 @@ Non-secret preferences go in `build/live-panel.local.json` (git-ignored too). Th
 }
 ```
 
-`stocks` takes up to 12 symbols; the dashboard card shows the first 8. `scores` picks the leagues: `nfl`, `nba`, `nhl`, `mlb`, `cbb` (men's college basketball) and `cfb` (college football). College games only show when a Chicago-area team plays. `polymarket` takes Polymarket category slugs (for example `nfl`, `nba`, `nhl`, `mlb`, `cfb`, `crypto`, `bitcoin`). `polymarketWallet` (or `POLYMARKET_WALLET` in `.env`) is the address in your polymarket.com profile menu. The relay only reads public position data for it: no keys, no trading. Leave it out and the card shows only live odds. On polymarket.us instead? See [Connect Polymarket US](#connect-polymarket-us).
+`stocks` takes up to 12 symbols; the dashboard card shows the first 8. `scores` picks the leagues: `nfl`, `nba`, `nhl`, `mlb`, `cbb` (men's college basketball) and `cfb` (college football). College games only show when a selected team plays. `polymarket` takes Polymarket category slugs (for example `nfl`, `nba`, `nhl`, `mlb`, `cfb`, `crypto`, `bitcoin`). `polymarketWallet` (or `POLYMARKET_WALLET` in `.env`) is the address in your polymarket.com profile menu. The relay only reads public position data for it: no keys, no trading. Leave it out and the card shows only live odds. On polymarket.us instead? See [Connect Polymarket US](#connect-polymarket-us).
 
 Build the app with `python3 scripts/build_zip.py`. It copies the relay's address and token from `.env` into the zip only, so keep the zip local too.
 
