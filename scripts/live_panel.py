@@ -940,36 +940,49 @@ def main():
             if name.endswith(".mp3"):
                 for playlist in tuple(dashboard_music.PLAYLISTS.values()):
                     if name in playlist.tracks:
+                        dashboard_music.LAST_MP3[0] = name
                         try:
                             return self.media_bytes(playlist.tracks[name].read_bytes(), "audio/mpeg")
                         except OSError:
                             return self.refuse()
                 return self.refuse()
             if MEDIA_NAME.fullmatch(name):
-                turn = re.fullmatch(r"pass=(\d{1,5})", query)
-                return self.video(name, int(turn.group(1)) if turn else 0)
+                return self.video(name, query)
             if re.fullmatch(r"ring-\d{1,3}\.png", name):
                 panel_art.ring(int(name[5:-4]))
             data = THUMBS.read(name)
             return self.reply(data, "image/png", "max-age=86400") if data else self.refuse()
 
-        def video(self, name, turn):
+        def video(self, name, query):
             """A playlist, a first picture, or one segment (all of it, or the byte range asked for)."""
-            audio = dashboard_music.audio_for(name)
-            if name.startswith("mix-") and name.endswith("-dash.m3u8"):
-                scene = name[4:-5]
-                if audio is None or scene not in videos():
-                    return self.refuse()
-                return self.reply(dashboard_music.master(scene, audio), "application/vnd.apple.mpegurl")
-            folder = audio.parent if audio else VIDEO_DIR
+            screen = self.client_address[0]
+            turn = re.fullmatch(r"pass=(\d{1,5})", query)
+            turn = int(turn[1]) if turn else 0
             try:
-                data = (folder / name).read_bytes()
+                if name.startswith("mix-") and name.endswith("-dash.m3u8"):
+                    scene = name[4:-5]
+                    queue = dashboard_music.tune_in(screen) if scene in videos() else None
+                    if queue is None:
+                        return self.refuse()
+                    return self.reply(dashboard_music.master(scene, queue), "application/vnd.apple.mpegurl")
+                if name.startswith("queue-"):
+                    songs = dashboard_music.listing(name)
+                    return self.reply(songs.encode(), "application/vnd.apple.mpegurl") if songs else self.refuse()
+                audio = dashboard_music.audio_for(name)
+                data = ((audio.parent if audio else VIDEO_DIR) / name).read_bytes()
                 if name.endswith(".m3u8"):
-                    return self.reply(sky_loop.endless(data.decode()).encode(), "application/vnd.apple.mpegurl", "max-age=60")
+                    if name.endswith("-home.m3u8"):
+                        dashboard_music.tune_out(screen)
+                    return self.reply(sky_loop.endless(data.decode()).encode(), "application/vnd.apple.mpegurl")
                 if name.endswith(".jpg"):
                     return self.reply(data, "image/jpeg", "max-age=86400")
                 if audio:
-                    data = sky_loop.moved(data, turn, audio, sky_loop.AAC_TICKS)
+                    dashboard_music.heard(screen)
+                    place = re.fullmatch(r"by=(\d{1,10})&cc=([0-9a-f]{1,16})", query)
+                    if place:
+                        data = sky_loop.placed(data, int(place[1]), place[2], audio, sky_loop.AAC_TICKS)
+                    else:   # a stream that began before the relay was updated
+                        data = sky_loop.moved(data, turn, audio, sky_loop.AAC_TICKS)
                 else:
                     data = sky_loop.moved(data, turn, VIDEO_DIR / (name.rsplit("-", 1)[0] + ".m3u8"))
             except (OSError, IndexError):

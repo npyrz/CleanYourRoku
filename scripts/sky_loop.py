@@ -51,6 +51,34 @@ def endless(playlist: str) -> str:
     return "\n".join(lines + ["#EXT-X-ENDLIST"]) + "\n"
 
 
+def seconds_in(playlist_file: Path) -> float:
+    return sum(seconds for seconds, _ in segments(playlist_file.read_text(encoding="utf-8")))
+
+
+def joined(files: list[Path], skip: int, frame_ticks: int) -> str:
+    """Different recordings as one long film, starting `skip` segments into the first.
+
+    Each address carries how far to move that segment: ?by= is the time in clock ticks, and
+    cc= has one digit per stream for its packet counter. All files must come from the same encoder.
+    """
+    lines = ["#EXTM3U", "#EXT-X-VERSION:3", "#EXT-X-TARGETDURATION:5", "#EXT-X-MEDIA-SEQUENCE:0", "#EXT-X-PLAYLIST-TYPE:VOD"]
+    elapsed, ticks, steps = 0.0, 0, {}
+    for file in files:
+        rows = segments(file.read_text(encoding="utf-8"))
+        per_pass, counts = clip(file, file.stat().st_mtime, frame_ticks)
+        ticks -= round(sum(seconds for seconds, _ in rows[:skip]) * CLOCK / frame_ticks) * frame_ticks
+        move = f"?by={ticks % 2 ** 33}&cc=" + "".join(f"{steps.get(stream, 0):x}" for stream in sorted(counts))
+        for seconds, name in rows[skip:]:
+            lines += [f"#EXTINF:{seconds:.6f},", name + move]
+            elapsed += seconds
+            if elapsed >= HOURS * 3600:
+                return "\n".join(lines + ["#EXT-X-ENDLIST"]) + "\n"
+        ticks += per_pass + frame_ticks   # listed lengths can be a frame short, and a pause is safer than an overlap
+        steps = {stream: (steps.get(stream, 0) + count) % 16 for stream, count in counts.items()}
+        skip = 0
+    return "\n".join(lines + ["#EXT-X-ENDLIST"]) + "\n"
+
+
 def _counters(data: bytes):
     """First and last packet counter of every stream in a segment."""
     first, last = {}, {}
@@ -63,7 +91,7 @@ def _counters(data: bytes):
     return first, last
 
 
-@lru_cache(maxsize=64)
+@lru_cache(maxsize=512)
 def clip(playlist_file: Path, _changed: float, frame_ticks: int):
     """(ticks per pass, how far each stream's counter moves per pass) for a clip on disk."""
     rows = segments(playlist_file.read_text(encoding="utf-8"))
@@ -89,8 +117,16 @@ def moved(data: bytes, passes: int, playlist_file: Path, frame_ticks: int = CLOC
     if not passes:
         return data
     per_pass, steps = clip(playlist_file, playlist_file.stat().st_mtime, frame_ticks)
-    ticks = per_pass * passes
-    steps = {stream: step * passes % 16 for stream, step in steps.items()}
+    return _shift(data, per_pass * passes, {stream: step * passes % 16 for stream, step in steps.items()})
+
+
+def placed(data: bytes, ticks: int, digits: str, playlist_file: Path, frame_ticks: int) -> bytes:
+    """The segment at its place in a joined() playlist."""
+    streams = sorted(clip(playlist_file, playlist_file.stat().st_mtime, frame_ticks)[1])
+    return _shift(data, ticks, {stream: int(digit, 16) for stream, digit in zip(streams, digits)})
+
+
+def _shift(data: bytes, ticks: int, steps: dict) -> bytes:
     buf = bytearray(data)
     for at in range(0, len(buf) - PACKET + 1, PACKET):
         flags = buf[at + 3]

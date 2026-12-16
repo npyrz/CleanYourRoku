@@ -39,7 +39,7 @@ class SoundtrackTests(unittest.TestCase):
                 self.assertGreater(switch, now)
                 self.assertEqual(switch.hour, 11 if key == "night" else 21)
                 self.assertNotEqual(dashboard_music.slot(switch), key)
-                self.assertEqual(dashboard_music.audio_for(key + "-00000.ts"), Path(key + ".m3u8"))
+                self.assertEqual(dashboard_music.PLAYLISTS[key].audio, (Path(key + ".m3u8"),))
             cfg.write_text(json.dumps({"tracks": [day]}))
             dashboard_music.load()
             self.assertEqual(dashboard_music.panel(now), {"music": ["day.mp3"], "soundtrack": True})
@@ -101,8 +101,9 @@ class SoundtrackTests(unittest.TestCase):
             self.assertTrue(dashboard_music.prepare("https://example.com/set.mp3").is_file())
 
     def test_single_variant(self):
-        master = dashboard_music.master("snow-night-dash", Path("music-abc.m3u8")).decode()
-        self.assertIn('DEFAULT=YES,AUTOSELECT=YES,URI="music-abc.m3u8"', master)
+        queue = dashboard_music.Queue(dashboard_music.SILENT, [])
+        master = dashboard_music.master("snow-night-dash", queue).decode()
+        self.assertIn(f'DEFAULT=YES,AUTOSELECT=YES,URI="{queue.name}"', master)
         self.assertIn('AUDIO="music"\nsnow-night-dash.m3u8', master)
 
     def test_different_loop_lengths_end_together(self):
@@ -122,8 +123,50 @@ class SoundtrackTests(unittest.TestCase):
                 patch.object(dashboard_music, "soundtrack", side_effect=ImportError):
             (Path(tmp) / "music.local.json").write_text('{"tracks": ["example.mp3"]}')
             dashboard_music.load()
-            self.assertIsNone(dashboard_music.PLAYLISTS["day"].audio)
+            self.assertEqual(dashboard_music.PLAYLISTS["day"].audio, ())
             self.assertEqual(dashboard_music.PLAYLISTS["day"].tracks, {track.name: track})
+
+    def test_joined_recordings_decode_as_one(self):
+        try:
+            import imageio_ffmpeg
+        except ImportError:
+            self.skipTest("Optional music dependency imageio-ffmpeg is missing")
+        ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+        with tempfile.TemporaryDirectory() as tmp, patch.object(dashboard_music, "CACHE", Path(tmp)):
+            files = []
+            for name, hertz, seconds in (("low.mp3", 300, 9), ("high.mp3", 900, 6)):
+                subprocess.run([ffmpeg, "-loglevel", "error", "-f", "lavfi", "-i",
+                                f"sine=frequency={hertz}:sample_rate=48000:duration={seconds}", "-ac", "2", str(Path(tmp) / name)], check=True)
+                files.append(dashboard_music.soundtrack([name]))
+            low, high = files
+            for order, skip, tones in (([low, high, low], 0, [(4, 300), (12, 900), (20, 300)]),
+                                       ([high, low], 1, [(1, 900), (6, 300)])):
+                stream = b""
+                for line in sky_loop.joined(order, skip, sky_loop.AAC_TICKS).splitlines():
+                    if line.startswith("music-"):
+                        name, ticks, digits = re.fullmatch(r"(.+)\?by=(\d+)&cc=([0-9a-f]+)", line).groups()
+                        audio = dashboard_music.audio_for(name)
+                        stream += sky_loop.placed((audio.parent / name).read_bytes(), int(ticks), digits, audio, sky_loop.AAC_TICKS)
+                packets = {}
+                stamps = []
+                for at in range(0, len(stream), sky_loop.PACKET):
+                    packet = stream[at:at + sky_loop.PACKET]
+                    pid, flags = (packet[1] & 0x1F) << 8 | packet[2], packet[3]
+                    if flags & 0x10:   # every packet counts on from the one before, across the joins too
+                        self.assertEqual(flags & 15, (packets.get(pid, (flags & 15) - 1) + 1) % 16)
+                        packets[pid] = flags & 15
+                    body = packet[5 + packet[4] if flags & 0x20 else 4:]
+                    if packet[1] & 0x40 and body[:4] == b"\0\0\1\xc0":
+                        b = body[9:14]
+                        stamps.append((b[0] >> 1 & 7) << 30 | b[1] << 22 | (b[2] >> 1) << 15 | b[3] << 7 | b[4] >> 1)
+                self.assertAlmostEqual(stamps[0] / sky_loop.CLOCK, 1.4 + 0.088 - 1024 / 48000, delta=0.03)
+                self.assertTrue(all(0 < b - a < sky_loop.CLOCK for a, b in zip(stamps, stamps[1:])))
+                pcm = subprocess.run([ffmpeg, "-loglevel", "error", "-xerror", "-i", "pipe:0", "-ac", "1", "-ar", "48000",
+                                      "-f", "s16le", "pipe:1"], input=stream, capture_output=True, check=True).stdout
+                sound = memoryview(pcm).cast("h")
+                for second, hertz in tones:
+                    part = sound[second * 48000:(second + 1) * 48000]
+                    self.assertAlmostEqual(sum(a < 0 <= b for a, b in zip(part, part[1:])), hertz, delta=5)
 
     def test_encode_and_repeat(self):
         try:
@@ -150,3 +193,70 @@ class SoundtrackTests(unittest.TestCase):
                                      input=b"".join(chunks + repeated), capture_output=True, check=True)
             self.assertAlmostEqual(len(decoded.stdout) / 96000, 12, delta=0.2)
             self.assertTrue(any(decoded.stdout))
+
+
+class ShuffleTests(unittest.TestCase):
+    """Six made-up two-hour sets, on a clock the test moves by hand."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.sets = tuple(Path(tmp.name) / f"set{n}.m3u8" for n in range(6))
+        for file in self.sets:
+            file.write_text("".join(f"#EXTINF:4,\n{file.stem}-{n}.ts\n" for n in range(1800)))
+        self.now = 1000.0
+        self.playlists = {"day": dashboard_music.Playlist({}, self.sets, True)}
+        for name, value in (("PLAYLISTS", self.playlists), ("OVERNIGHT", None), ("QUEUES", {}),
+                            ("RECENT", dashboard_music.deque(maxlen=100))):
+            self.use(patch.object(dashboard_music, name, value))
+        self.use(patch.object(dashboard_music.clock, "monotonic", lambda: self.now))
+
+    def use(self, patcher):
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def listen(self, seconds):
+        for _ in range(0, seconds, 4):
+            dashboard_music.heard("tv")
+            self.now += 4
+
+    def test_each_visit_starts_another_set(self):
+        firsts = []
+        for _ in range(40):
+            queue = dashboard_music.tune_in("tv")
+            self.assertIs(dashboard_music.tune_in("tv"), queue)   # asked twice before it begins
+            self.assertEqual(set(queue.files[:6]), set(self.sets))   # every set before any repeats
+            self.assertTrue(all(a != b for a, b in zip(queue.files, queue.files[1:])))
+            firsts.append(queue.files[0])
+            self.listen(60)
+            dashboard_music.tune_out("tv")
+        self.assertEqual(set(firsts), set(self.sets))
+        self.assertTrue(all(len(set(firsts[n:n + 4])) == 4 for n in range(37)))   # nothing heard in the last three visits
+
+    def test_music_goes_on_when_the_skyline_changes(self):
+        first = dashboard_music.tune_in("tv")
+        self.listen(7200 + 400)
+        dashboard_music.tune_in("laptop")   # someone else's visit changes nothing
+        second = dashboard_music.tune_in("tv")
+        self.assertIsNot(second, first)
+        self.assertEqual((second.files[:5], second.skip), (first.files[1:6], 100))
+        self.listen(40)
+        self.now += 300   # the connection drops for five minutes
+        third = dashboard_music.tune_in("tv")
+        self.assertEqual(third.files[0], second.files[0])
+        self.assertAlmostEqual(third.skip, 110, delta=1)
+        self.listen(40)
+        self.now += 3600
+        self.assertNotEqual(dashboard_music.tune_in("tv").files[0], third.files[0])
+
+    def test_lists_stay_in_order_without_shuffle(self):
+        self.playlists["day"] = dashboard_music.Playlist({}, self.sets[:1])
+        self.assertEqual(set(dashboard_music.tune_in("tv").files), {self.sets[0]})
+        self.playlists["day"] = dashboard_music.SILENT
+        self.assertIsNone(dashboard_music.tune_in("tv"))
+
+    def test_plain_player_never_gets_the_same_set_twice(self):
+        tracks = {f"{n}.mp3": None for n in range(6)}
+        self.playlists["day"] = dashboard_music.Playlist(tracks, (), True)
+        with patch.object(dashboard_music, "LAST_MP3", ["3.mp3"]):
+            self.assertEqual(sorted(dashboard_music.panel(datetime.now())["music"]), sorted(set(tracks) - {"3.mp3"}))

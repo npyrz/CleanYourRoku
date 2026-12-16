@@ -161,11 +161,24 @@ Restart the relay after editing. No TV rebuild is needed for playlist changes. T
 
 Use individual recordings. The relay skips unavailable links and broadcasts yt-dlp identifies as live. Public YouTube and SoundCloud links depend on source availability and yt-dlp support. Some YouTube links require a JavaScript runtime and updated yt-dlp. Spotify share links are references only. Supply a playable alternate `audio` URL or the track is skipped.
 
-Press **Play/Pause** on Home to open the dashboard or let it open when idle. The [moving skyline](docs/live-panel.md#the-skyline-video) keeps playing across song changes. Tracks advance automatically and repeat the list. The combined stream restarts from the beginning after about 12 hours, so longer queues may restart before the last song. Use the TV volume and mute buttons. **Back** stops the music. An empty `tracks` list or missing file keeps the dashboard silent.
+Press **Play/Pause** on Home to open the dashboard or let it open when idle. The [moving skyline](docs/live-panel.md#the-skyline-video) keeps playing across song changes. Tracks advance automatically and repeat the list. When the skyline changes with the weather or time of day, the music picks up where it was after a short pause. The combined stream restarts after about 12 hours, so longer queues may restart before the last song. Use the TV volume and mute buttons. **Back** stops the music. An empty `tracks` list or missing file keeps the dashboard silent.
 
 For simultaneous music and video, update both the launcher and the relay to version 1.1.20 or later. Existing skyline clips work as they are. If a scene is missing or combined playback fails, the dashboard can still play MP3s over a still image.
 
 If a previous version cached a set that stops at exactly one hour, stop the relay, move `build/dashboard-music/` aside and restart the updated relay. It will rebuild the playlist from `music.local.json` as long as the original links still work. Keep the old folder until you verify the new audio. Already complete sets need no rebuild.
+
+### Optional shuffle
+
+Add `"shuffle": true` next to `"tracks"` to start with a random track each time you open the dashboard, and go on to another random one when it ends. Every track plays once before any repeats, and the ones you heard last go to the back. The order is yours to choose: without `shuffle`, tracks play as listed. An `overnight` section has its own `shuffle` setting.
+
+```json
+{
+  "shuffle": true,
+  "tracks": ["https://soundcloud.com/ARTIST/SET-1", "https://soundcloud.com/ARTIST/SET-2"]
+}
+```
+
+Restart the relay after editing. The first start with `shuffle` prepares each track's audio again, which takes a while for long sets.
 
 ### Optional overnight playlist
 

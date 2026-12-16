@@ -1,12 +1,18 @@
-"""Prepare private dashboard playlists and switch them by local wall time."""
-from dataclasses import dataclass
+"""Prepare private dashboard playlists, shuffle them, and switch them by local wall time."""
+from collections import deque
+from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
 import hashlib
 import json
 from pathlib import Path
+import random
+import re
+import secrets
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from threading import Lock
+import time as clock
 from urllib.parse import urlsplit
 
 from local_env import ROOT, zone
@@ -19,7 +25,8 @@ MP3_BITRATE = 160_000
 @dataclass(frozen=True)
 class Playlist:
     tracks: dict
-    audio: Path | None
+    audio: tuple          # HLS soundtracks: one with every track in order, or one per track to shuffle
+    shuffle: bool = False
 
 
 @dataclass(frozen=True)
@@ -41,9 +48,40 @@ class Window:
         return int(change.timestamp())
 
 
-SILENT = Playlist({}, None)
+@dataclass
+class Queue:
+    """What one screen listens to: 12 hours of soundtracks, starting `skip` segments into the first."""
+    playlist: Playlist
+    files: list
+    skip: int = 0
+    started: float | None = None   # when its first and latest segments were asked for
+    latest: float = 0.0
+    name: str = field(default_factory=lambda: f"queue-{secrets.token_hex(6)}.m3u8")
+
+    def playing(self, now):
+        """(files finished, segments into the next one) at this moment."""
+        if self.started is None:
+            return 0, self.skip
+        # After a lost connection, go back to where it broke off.
+        left = (now if now - self.latest < 60 else self.latest) - self.started
+        skip = self.skip
+        for done, file in enumerate(self.files):
+            rows = sky_loop.segments(file.read_text(encoding="utf-8"))
+            for at in range(skip, len(rows)):
+                left -= rows[at][0]
+                if left < 0:
+                    return done, at
+            skip = 0
+        return len(self.files), 0
+
+
+SILENT = Playlist({}, ())
 PLAYLISTS = {}
 OVERNIGHT = None
+QUEUES = {}                  # address -> what it is listening to
+RECENT = deque(maxlen=100)   # soundtracks heard lately, oldest first
+LAST_MP3 = [""]
+LOCK = Lock()
 
 
 def slot(now):
@@ -53,21 +91,89 @@ def slot(now):
 def panel(now):
     key = slot(now)
     current = PLAYLISTS.get(key, SILENT)
-    data = {"music": list(current.tracks), "soundtrack": current.audio is not None}
+    music = list(current.tracks)
+    if current.shuffle and len(music) > 1:
+        # For the TV's plain MP3 player, which takes the next name from the newest list it has.
+        music = [name for name in random.sample(music, len(music)) if name != LAST_MP3[0]]
+    data = {"music": music, "soundtrack": bool(current.audio)}
     if OVERNIGHT:
         data.update(musicSlot=key, musicChangeAt=OVERNIGHT.next_change(now))
     return data
 
 
 def audio_for(name):
-    # A segment request for the previous mix can still be in flight at a switch.
-    if name.startswith("mix-") and name.endswith("-dash.m3u8"):
-        return PLAYLISTS.get(slot(datetime.now(zone())), SILENT).audio
-    for playlist in tuple(PLAYLISTS.values()):
-        audio = playlist.audio
-        if audio and (name == audio.name or (name.startswith(audio.stem + "-") and name.endswith(".ts"))):
-            return audio
-    return None
+    """The soundtrack a segment belongs to. Any prepared one will do: a screen may still be playing an earlier list."""
+    match = re.fullmatch(r"(music-[0-9a-f]{16})-\d{5}\.ts", name)
+    audio = CACHE / match[1] / f"{match[1]}.m3u8" if match else None
+    return audio if audio and audio.is_file() else None
+
+
+def deal(playlist, files):
+    """Add the whole playlist until there are 12 hours: in order, or shuffled with what was just heard last."""
+    files = list(files)
+    ours = set(playlist.audio)
+    hours = {file: sky_loop.seconds_in(file) / 3600 for file in ours.union(files)}
+    # The first file may be part way through, so it does not count.
+    while sum(hours[file] for file in files[1:]) < sky_loop.HOURS:
+        batch = list(playlist.audio)
+        if playlist.shuffle:
+            lately = [file for file in [*RECENT, *files] if file in ours][-(len(batch) // 2):]
+            batch = sorted(random.sample(batch, len(batch)), key=lambda file: file in lately)
+        files += batch
+    return files
+
+
+def tune_in(address):
+    """The queue for a screen that opens the dashboard stream, or None without music.
+
+    The TV also reopens the stream when the skyline changes or the connection comes back. The
+    music then goes on where it was; only a visit to Home in between starts something new.
+    """
+    with LOCK:
+        playlist = PLAYLISTS.get(slot(datetime.now(zone())), SILENT)
+        if not playlist.audio:
+            return None
+        now = clock.monotonic()
+        queue = QUEUES.get(address)
+        if queue and queue.playlist is playlist and (queue.started is None or now - queue.latest < 600):
+            if queue.started is None:
+                return queue   # players ask twice before they begin
+            done, skip = queue.playing(now)
+            if done < len(queue.files):
+                RECENT.extend(queue.files[:done])
+                QUEUES[address] = queue = Queue(playlist, deal(playlist, queue.files[done:]), skip)
+                return queue
+        _leave(address, now)
+        QUEUES[address] = queue = Queue(playlist, deal(playlist, []))
+        return queue
+
+
+def tune_out(address):
+    """The screen went back to Home, so the next visit to the dashboard starts fresh."""
+    with LOCK:
+        _leave(address, clock.monotonic())
+
+
+def _leave(address, now):
+    queue = QUEUES.pop(address, None)
+    if queue and queue.started is not None:
+        RECENT.extend(queue.files[:queue.playing(now)[0] + 1])
+
+
+def heard(address):
+    """A screen asked for a piece of music, so its queue is playing."""
+    with LOCK:
+        queue = QUEUES.get(address)
+        if queue:
+            queue.latest = clock.monotonic()
+            queue.started = queue.started or queue.latest
+
+
+def listing(name):
+    """The playlist of a queue, by the name master() gave it."""
+    with LOCK:
+        queue = next((queue for queue in QUEUES.values() if queue.name == name), None)
+    return sky_loop.joined(queue.files, queue.skip, sky_loop.AAC_TICKS) if queue else None
 
 
 def download(url, work):
@@ -156,11 +262,11 @@ def soundtrack(tracks):
     return playlist
 
 
-def master(scene, audio):
+def master(scene, queue):
     """Let the Roku Video node play both renditions on a single timeline."""
     return ('#EXTM3U\n#EXT-X-VERSION:4\n'
             '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="music",NAME="Dashboard",'
-            f'DEFAULT=YES,AUTOSELECT=YES,URI="{audio.name}"\n'
+            f'DEFAULT=YES,AUTOSELECT=YES,URI="{queue.name}"\n'
             '#EXT-X-STREAM-INF:BANDWIDTH=12000000,RESOLUTION=1920x1080,'
             'CODECS="avc1.640029,mp4a.40.2",AUDIO="music"\n'
             f'{scene}.m3u8\n').encode()
@@ -176,31 +282,33 @@ def load():
     try:
         config = json.loads(path.read_text(encoding="utf-8-sig"))
         groups = {"day": config["tracks"]}
+        shuffled = {"day": config.get("shuffle", False)}
         window = None
         if "overnight" in config:
             night = config["overnight"]
             groups["night"] = night["tracks"]
+            shuffled["night"] = night.get("shuffle", False)
             window = Window(time.fromisoformat(night["from"]), time.fromisoformat(night["until"]))
             if window.start == window.end or window.start.tzinfo or window.end.tzinfo:
                 raise ValueError()
-        if not all(isinstance(tracks, list) for tracks in groups.values()):
+        if not all(isinstance(tracks, list) for tracks in groups.values()) or not {*shuffled.values()} <= {True, False}:
             raise ValueError()
         OVERNIGHT = window
     except (OSError, KeyError, TypeError, ValueError):
-        print("Check music.local.json tracks and optional overnight hours", flush=True)
+        print("Check music.local.json tracks, shuffle and optional overnight hours", flush=True)
         return
     # Load the current slot first. Publish each playlist only once its HLS
     # audio is ready, so opening the dashboard never restarts the first track.
     current = slot(datetime.now(zone()))
     for key in sorted(groups, key=lambda k: k != current):
         tracks = configured_tracks(groups[key])
-        audio = None
-        if tracks:
+        audio = []
+        for part in ([[name] for name in tracks] if shuffled[key] else [list(tracks)] if tracks else []):
             try:
-                audio = soundtrack(tracks)
+                audio.append(soundtrack(part))
             except (ImportError, OSError, ValueError, subprocess.SubprocessError) as exc:
                 print(f"Dashboard audio-only fallback ({type(exc).__name__})", flush=True)
-        PLAYLISTS[key] = Playlist(tracks, audio)
+        PLAYLISTS[key] = Playlist(tracks, tuple(audio), shuffled[key])
 
 
 def configured_tracks(tracks):

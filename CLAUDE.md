@@ -53,7 +53,7 @@ docs/                     Guides: privacy settings, Roku setup, dashboard and re
 docs/media/               Showcase clip and stills (made-up sample data only; not packed into the zip)
 manifest                  App metadata (title, version, icons)
 config.example.json       Template for config.local.json: favourite apps, hidden apps, city (the real file is git-ignored)
-music.example.json        Template for music.local.json: dashboard playlists and overnight hours (the real file is git-ignored)
+music.example.json        Template for music.local.json: dashboard playlists, shuffle and overnight hours (the real file is git-ignored)
 source/main.brs           Entry point: creates HomeScene
 source/home.json          Default app list and city; build_zip.py merges config.local.json into the zip's copy
 source/jellyfin.json      Music button settings (placeholders only; the build fills in real values)
@@ -78,7 +78,7 @@ scripts/rokuremote.py     Phone remote (work in progress; only the CleanYourRoku
 scripts/build_zip.py      Builds build/cleanyourroku.zip (rounds and shrinks logos, injects the relay address)
 scripts/live_panel.py     Home relay: dashboard feeds, pictures and skyline video for the Roku (docs/live-panel.md)
 scripts/panel_art.py      Draws the relay's stock charts, allowance rings and news pictures; only fetches pictures from public addresses
-scripts/dashboard_music.py  Prepares music.local.json playlists and switches them by local time
+scripts/dashboard_music.py  Prepares music.local.json playlists, shuffles them and switches them by local time
 scripts/home_config.py    Reads and checks config.local.json for the build, the logo puller and the relay
 scripts/local_env.py      Reads .env and the dashboard's time zone
 scripts/make_skyline.py   Renders the moving Chicago backgrounds; its card boxes must match Dashboard.xml and HomeScene.xml
