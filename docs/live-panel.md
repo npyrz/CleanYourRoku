@@ -100,6 +100,8 @@ Add `--preview` to get a few stills per scene first. If you move a card in `comp
 
 A loop is about a minute long. Roku players stop with an error when a playlist jumps back to its start, so `scripts/sky_loop.py` moves the clocks inside the video forward on each pass. The TV sees one 12-hour film. Without any videos, the launcher shows a still picture with rain, snow or fog drawn on top.
 
+When you configure [dashboard music](../README.md#dashboard-music), the relay also prepares a 48 kHz AAC soundtrack. Each dashboard scene pairs its existing video with that soundtrack in one HLS playlist. The two loops run independently, so a new song can start mid-flight. Home always uses the silent video. No new skyline render is needed.
+
 To see a scene without waiting for the weather, open `http://<ROKU_IP>:8060/launch/dev?weather=snow&day=0` as a POST request (for example `curl -d "" "..."`).
 
 ### Secrets live in `.env`

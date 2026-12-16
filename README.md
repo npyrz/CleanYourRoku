@@ -157,9 +157,11 @@ On the [relay computer](docs/live-panel.md), install the optional dependencies w
 }
 ```
 
-Restart the relay after editing. No TV rebuild is needed for playlist changes. The relay prepares each track in order, caches up to one hour per track in `build/dashboard-music/`, and skips unavailable links. Only ready tracks appear on the TV. Public YouTube and SoundCloud links depend on source availability and yt-dlp support. Some YouTube links require a JavaScript runtime and updated yt-dlp. Spotify share links are references only. Supply a playable alternate `audio` URL or the track is skipped.
+Restart the relay after editing. No TV rebuild is needed for playlist changes. The relay prepares the playlist in order, caches up to one hour per track in `build/dashboard-music/`, and skips unavailable links. The first run can take a few minutes. Public YouTube and SoundCloud links depend on source availability and yt-dlp support. Some YouTube links require a JavaScript runtime and updated yt-dlp. Spotify share links are references only. Supply a playable alternate `audio` URL or the track is skipped.
 
-Press **Play/Pause** on Home to open the dashboard or let it open when idle. Tracks advance automatically and repeat the list. Use the TV volume and mute buttons. **Back** stops playback. The dashboard uses a still background during music because the Roku shares a player with the skyline video. An empty `tracks` list or missing file keeps it silent with the usual moving scene. Remove cached files with the relay stopped if you want to clear old audio.
+Press **Play/Pause** on Home to open the dashboard or let it open when idle. The [moving skyline](docs/live-panel.md#the-skyline-video) keeps playing across song changes. Tracks advance automatically and repeat the list. Use the TV volume and mute buttons. **Back** stops the music. An empty `tracks` list or missing file keeps the dashboard silent.
+
+For simultaneous music and video, update both the launcher and the relay to version 1.1.20 or later. Existing skyline clips work as they are. If a scene is missing or combined playback fails, the dashboard can still play MP3s over a still image. Stop the relay before clearing cached audio.
 
 
 ## Install

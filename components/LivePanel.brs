@@ -104,7 +104,6 @@ sub lpReceive()
         m.dash.online = m.lpOnline
         m.dash.data = m.lpData
     end if
-    dbMusicSync()
     crSky()
 end sub
 

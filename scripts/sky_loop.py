@@ -17,6 +17,7 @@ PACKET = 188
 HOURS = 12          # the TV reopens the clip behind a matching picture when this runs out
 CLOCK = 90_000      # ticks per second
 FPS = 30            # scripts/make_skyline.py renders at this rate
+AAC_TICKS = 1024 * CLOCK // 48000  # 48 kHz AAC-LC in dashboard_music.py
 
 
 def segments(playlist: str) -> list[tuple[float, str]]:
@@ -33,11 +34,20 @@ def segments(playlist: str) -> list[tuple[float, str]]:
 def endless(playlist: str) -> str:
     """A playlist that runs for HOURS: every pass asks for the same files with its own ?pass= number."""
     rows = segments(playlist)
-    length = sum(seconds for seconds, _ in rows)
+    elapsed = 0.0
     lines = ["#EXTM3U", "#EXT-X-VERSION:3", "#EXT-X-TARGETDURATION:5", "#EXT-X-MEDIA-SEQUENCE:0", "#EXT-X-PLAYLIST-TYPE:VOD"]
-    for n in range(max(1, int(HOURS * 3600 / length)) if length else 0):
+    # A song list and a skyline have different loop lengths. End both renditions
+    # within one segment of the same 12-hour mark.
+    n = 0
+    while rows and elapsed < HOURS * 3600:
         for seconds, name in rows:
+            if seconds <= 0:
+                raise ValueError("Empty HLS segment")
             lines += [f"#EXTINF:{seconds:.6f},", f"{name}?pass={n}" if n else name]
+            elapsed += seconds
+            if elapsed >= HOURS * 3600:
+                break
+        n += 1
     return "\n".join(lines + ["#EXT-X-ENDLIST"]) + "\n"
 
 
@@ -54,13 +64,13 @@ def _counters(data: bytes):
 
 
 @lru_cache(maxsize=64)
-def clip(playlist_file: Path, _changed: float):
+def clip(playlist_file: Path, _changed: float, frame_ticks: int):
     """(ticks per pass, how far each stream's counter moves per pass) for a clip on disk."""
     rows = segments(playlist_file.read_text(encoding="utf-8"))
-    frames = round(sum(seconds for seconds, _ in rows) * FPS)
+    frames = round(sum(seconds for seconds, _ in rows) * CLOCK / frame_ticks)
     first = _counters((playlist_file.parent / rows[0][1]).read_bytes())[0]
     last = _counters((playlist_file.parent / rows[-1][1]).read_bytes())[1]
-    return frames * CLOCK // FPS, {stream: (last.get(stream, 0) + 1 - count) % 16 for stream, count in first.items()}
+    return frames * frame_ticks, {stream: (last.get(stream, 0) + 1 - count) % 16 for stream, count in first.items()}
 
 
 def _move_time(buf: bytearray, at: int, ticks: int) -> None:
@@ -74,11 +84,11 @@ def _move_time(buf: bytearray, at: int, ticks: int) -> None:
     buf[at + 4] = (value & 0x7F) << 1 | 1
 
 
-def moved(data: bytes, passes: int, playlist_file: Path) -> bytes:
+def moved(data: bytes, passes: int, playlist_file: Path, frame_ticks: int = CLOCK // FPS) -> bytes:
     """The segment as it should look on pass number `passes` (0 is the file itself)."""
     if not passes:
         return data
-    per_pass, steps = clip(playlist_file, playlist_file.stat().st_mtime)
+    per_pass, steps = clip(playlist_file, playlist_file.stat().st_mtime, frame_ticks)
     ticks = per_pass * passes
     steps = {stream: step * passes % 16 for stream, step in steps.items()}
     buf = bytearray(data)

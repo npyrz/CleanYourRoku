@@ -640,6 +640,7 @@ class Feeds:
                 data[key] = {**data[key], "cards": with_pictures(data[key]["cards"])}
         data["videos"] = videos()
         data["music"] = list(dashboard_music.READY)
+        data["soundtrack"] = dashboard_music.SOUNDTRACK is not None
         data["serverTime"] = int(time.time())
         return data
 
@@ -877,13 +878,25 @@ def main():
 
         def video(self, name, turn):
             """A playlist, a first picture, or one segment (all of it, or the byte range asked for)."""
+            audio = dashboard_music.SOUNDTRACK
+            if name.startswith("mix-") and name.endswith("-dash.m3u8"):
+                scene = name[4:-5]
+                if audio is None or scene not in videos():
+                    return self.refuse()
+                return self.reply(dashboard_music.master(scene, audio), "application/vnd.apple.mpegurl")
+            is_audio = audio is not None and (name == audio.name or (
+                name.startswith(audio.stem + "-") and name.endswith(".ts")))
+            folder = audio.parent if is_audio else VIDEO_DIR
             try:
-                data = (VIDEO_DIR / name).read_bytes()
+                data = (folder / name).read_bytes()
                 if name.endswith(".m3u8"):
                     return self.reply(sky_loop.endless(data.decode()).encode(), "application/vnd.apple.mpegurl", "max-age=60")
                 if name.endswith(".jpg"):
                     return self.reply(data, "image/jpeg", "max-age=86400")
-                data = sky_loop.moved(data, turn, VIDEO_DIR / (name.rsplit("-", 1)[0] + ".m3u8"))
+                if is_audio:
+                    data = sky_loop.moved(data, turn, audio, sky_loop.AAC_TICKS)
+                else:
+                    data = sky_loop.moved(data, turn, VIDEO_DIR / (name.rsplit("-", 1)[0] + ".m3u8"))
             except (OSError, IndexError):
                 return self.refuse()
             self.media_bytes(data, "video/mp2t")

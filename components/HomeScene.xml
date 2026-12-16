@@ -2975,6 +2975,8 @@ sub crSkyInit()
     m.skyFades = { home: m.top.findNode("skyHomeFade"), dash: m.top.findNode("skyDashFade") }
     m.homeGlass = m.top.findNode("homeGlass")
     m.skyWant = ""        ' the loop that should be on screen, "" for the still photo
+    m.skyMix = false
+    m.skyUrl = ""
     m.skyPhase = "still"  ' still, frame (first picture loading), wait (video starting), play
     m.skyHold = invalid   ' set after an error, so a broken stream is not retried every second
     for each key in m.skyFrames
@@ -3010,13 +3012,12 @@ end function
 sub crSky()
     if m.skyVideo = invalid then return
     want = ""
-    ' The TV has one player: My Channel and music get it when they need it.
+    ' Only one decoder. Dashboard music is a rendition of the skyline itself.
     busy = (m.channel <> invalid and m.channel.visible)
     if m.crAudio <> invalid then
         st = m.crAudio.state
         if st = "playing" or st = "buffering" or st = "paused" then busy = true
     end if
-    if m.dbPlaying = true then busy = true
     held = false
     if m.skyHold <> invalid then held = m.skyHold.TotalSeconds() < 45
     if m.lpOnline = true and not busy and not held and (m.crWeatherLoaded or m.crWeatherFail or m.crForce <> invalid) then
@@ -3025,7 +3026,12 @@ sub crSky()
             if v = name then want = name
         end for
     end if
-    if want = m.skyWant then return
+    mix = false
+    if m.dashOpen and not busy then mix = dbMusicSync(want)
+    if m.dbPlaying = true then want = ""
+    if want = m.skyWant and mix = m.skyMix then return
+    if m.skyMix and not mix then m.skyVideo.mute = true
+    m.skyMix = mix
     m.skyWant = want
     m.skyStart.control = "stop"
     if want = "" then
@@ -3039,6 +3045,9 @@ sub crSky()
         return
     end if
     print "SKY: " + want
+    stream = want
+    if mix then stream = "mix-" + want
+    m.skyUrl = m.lpMedia + stream + ".m3u8"
     m.skyPhase = "frame"
     frame = m.skyFrames[crSkyView()]
     uri = m.lpMedia + want + ".jpg"
@@ -3070,18 +3079,18 @@ sub crSkyPlay()
     m.skyFades[other].control = "stop"
     m.skyFrames[other].opacity = 0
     c = CreateObject("roSGNode", "ContentNode")
-    c.url = m.lpMedia + m.skyWant + ".m3u8"
+    c.url = m.skyUrl
     c.streamFormat = "hls"
     m.skyVideo.control = "stop"
     m.skyVideo.content = c
-    m.skyVideo.mute = true
+    m.skyVideo.mute = not m.skyMix
     m.skyVideo.control = "play"
 end sub
 
 ' Frames are moving: let them show through, and drop the still photo behind.
 sub crSkyMoving()
     if m.skyPhase <> "wait" or m.skyVideo.state <> "playing" or m.skyVideo.position <= 0 then return
-    if m.skyVideo.content = invalid or m.skyVideo.content.url <> m.lpMedia + m.skyWant + ".m3u8" then return
+    if m.skyVideo.content = invalid or m.skyVideo.content.url <> m.skyUrl then return
     m.skyPhase = "play"
     view = crSkyView()
     crStill(false)
@@ -3107,7 +3116,11 @@ end sub
 
 sub crSkyFail(why as String)
     print "SKY: failed, " + why
-    m.skyHold = CreateObject("roTimespan")
+    if m.skyMix then
+        m.dbMixFailed = true
+    else
+        m.skyHold = CreateObject("roTimespan")
+    end if
     crSky()
 end sub
 
@@ -3334,26 +3347,30 @@ sub dbMusicStop()
     m.dbAudio.control = "stop"
 end sub
 
-sub dbMusicSync()
-    if not m.dashOpen then return
+function dbMusicSync(scene as String) as Boolean
     if not m.lpOnline or Type(m.lpData.music) <> "roArray" then
         dbMusicStop()
-        return
+        return false
     end if
     m.dbTracks = m.lpData.music
     if m.dbTracks.Count() = 0 then
         dbMusicStop()
-        return
+        return false
     end if
-    if m.dbPlaying or m.dbFailed >= m.dbTracks.Count() then return
-    if m.crAudio.state = "playing" or m.crAudio.state = "paused" or m.crAudio.state = "buffering" then return
+    if scene <> "" and m.lpData.soundtrack = true and not m.dbMixFailed then
+        dbMusicStop()
+        return true
+    end if
+    ' No skyline, an older relay, or an HLS failure. Keep the MP3 player as a fallback.
+    if m.dbPlaying or m.dbFailed >= m.dbTracks.Count() then return false
     m.dbIndex = 0
     dbPlayTrack()
-end sub
+    return false
+end function
 
 sub dbPlayTrack()
     m.dbPlaying = true
-    crSky()
+    if m.skyWant <> "" then m.skyVideo.control = "stop"
     song = CreateObject("roSGNode", "ContentNode")
     song.url = m.lpMedia + m.dbTracks[m.dbIndex]
     song.streamFormat = "mp3"
@@ -3392,7 +3409,7 @@ sub dbOpen()
     m.dash.active = true
     m.dash.setFocus(true)
     m.dbFailed = 0
-    dbMusicSync()
+    m.dbMixFailed = false
     crSky()
     lpSync()
     lpFetch()

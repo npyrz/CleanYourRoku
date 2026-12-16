@@ -1,0 +1,63 @@
+"""Exercise dashboard HLS without a TV, network access or a personal playlist."""
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import dashboard_music
+import sky_loop
+
+
+class SoundtrackTests(unittest.TestCase):
+    def test_single_variant(self):
+        master = dashboard_music.master("snow-night-dash", Path("music-abc.m3u8")).decode()
+        self.assertIn('DEFAULT=YES,AUTOSELECT=YES,URI="music-abc.m3u8"', master)
+        self.assertIn('AUDIO="music"\nsnow-night-dash.m3u8', master)
+
+    def test_different_loop_lengths_end_together(self):
+        with patch.object(sky_loop, "HOURS", 1):
+            for tail in (0.1, 2.021333, 3.033333):
+                playlist = sky_loop.endless(f"#EXTINF:4,\na.ts\n#EXTINF:{tail},\nb.ts\n")
+                self.assertIn("a.ts?pass=1", playlist)
+                total = sum(map(float, re.findall(r"#EXTINF:([0-9.]+),", playlist)))
+                self.assertGreaterEqual(total, 3600)
+                self.assertLess(total, 3605)
+
+    def test_fallback_when_encoder_is_unavailable(self):
+        track = Path("example.mp3")
+        with patch.object(dashboard_music, "READY", {}), patch.object(dashboard_music, "SOUNDTRACK", None), \
+                patch.object(dashboard_music, "configured_tracks", return_value={track.name: track}), \
+                patch.object(dashboard_music, "soundtrack", side_effect=ImportError):
+            dashboard_music.load()
+            self.assertIsNone(dashboard_music.SOUNDTRACK)
+            self.assertEqual(dashboard_music.READY, {track.name: track})
+
+    def test_encode_and_repeat(self):
+        try:
+            import imageio_ffmpeg
+        except ImportError:
+            self.skipTest("Optional music dependency imageio-ffmpeg is missing")
+        ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+        with tempfile.TemporaryDirectory() as tmp, patch.object(dashboard_music, "CACHE", Path(tmp)):
+            names = ["first.mp3", "second.mp3"]
+            for index, name in enumerate(names):
+                subprocess.run([ffmpeg, "-loglevel", "error", "-f", "lavfi", "-i",
+                                f"sine=frequency={440 * (index + 1)}:sample_rate=48000:duration=3",
+                                "-ac", "2", str(Path(tmp) / name)], check=True)
+            playlist = dashboard_music.soundtrack(names)
+            self.assertEqual(playlist, dashboard_music.soundtrack(names))
+            self.assertNotEqual(playlist, dashboard_music.soundtrack(names[::-1]))
+            rows = sky_loop.segments(playlist.read_text())
+            self.assertAlmostEqual(sum(seconds for seconds, _ in rows), 6, delta=0.1)
+            chunks = [(playlist.parent / name).read_bytes() for _, name in rows]
+            repeated = [sky_loop.moved(data, 1, playlist, sky_loop.AAC_TICKS) for data in chunks]
+            self.assertNotEqual(repeated[0], chunks[0])
+            decoded = subprocess.run([ffmpeg, "-loglevel", "error", "-xerror", "-i", "pipe:0",
+                                      "-ac", "1", "-ar", "48000", "-f", "s16le", "pipe:1"],
+                                     input=b"".join(chunks + repeated), capture_output=True, check=True)
+            self.assertAlmostEqual(len(decoded.stdout) / 96000, 12, delta=0.2)
+            self.assertTrue(any(decoded.stdout))
