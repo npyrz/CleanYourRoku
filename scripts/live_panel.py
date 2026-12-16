@@ -746,6 +746,55 @@ def trusted(address, *also):
     return address in also or ip.is_loopback or ip in TAILSCALE
 
 
+def watch_power(tv, sleep=time.sleep, clock=time.monotonic):
+    """Open our installed channel once per wake, only on Roku Home."""
+    base = f"http://{tv}:8060/"
+    def query(path):
+        with urlopen(base + "query/" + path, timeout=2) as response:
+            return ElementTree.fromstring(response.read(65536))
+
+    pending = False
+    deadline = None
+    last_seen = clock()
+    while True:
+        sleep(2)
+        try:
+            mode = query("device-info").findtext("power-mode")
+        except (OSError, ValueError, ElementTree.ParseError):
+            # Deep sleep can turn off networking. Ignore brief Wi-Fi glitches.
+            if clock() - last_seen >= 30:
+                pending = True
+            continue
+        last_seen = clock()
+        if mode in ("PowerOff", "Ready", "Headless", "DisplayOff", "Standby"):
+            pending, deadline = True, None
+            continue
+        if mode != "PowerOn":
+            continue
+        if pending:
+            pending, deadline = False, last_seen + 25
+        if deadline is None or last_seen >= deadline:
+            continue
+        try:
+            screen = query("active-app")
+            app = screen.find("app")
+            # The display can report PowerOn while the wake screen is still visible.
+            if app is None or (app.get("id") == "native-ui" and app.get("ui-location") == "27536"):
+                continue
+            if screen.find("screensaver") is not None or not (
+                app.get("id") == "Roku" or
+                (app.get("type") == "home" and app.get("ui-location", "home") == "home")
+            ):
+                deadline = None
+                continue
+            with urlopen(base + "launch/dev", data=b"", timeout=3):
+                deadline = None
+                print("Opened launcher after wake", flush=True)
+        except (OSError, ValueError, ElementTree.ParseError):
+            continue
+
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
@@ -887,6 +936,8 @@ def main():
             time.sleep(4)
     with server:
         THUMBS.prune()
+        if env("ROKU_LAUNCH_ON_WAKE") == "1":
+            threading.Thread(target=watch_power, args=(tv,), daemon=True).start()
         threading.Thread(target=feeds.refresh, daemon=True).start()
         print("Roku live panel is ready", flush=True)
         server.serve_forever()

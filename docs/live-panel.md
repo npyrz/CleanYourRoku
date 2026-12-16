@@ -171,3 +171,13 @@ The Polymarket card works with either Polymarket:
 3. Within a minute, the dashboard shows your portfolio, cash and open positions.
 
 **Why it's built this way:** a Polymarket US key can place trades, and Polymarket doesn't offer a read-only key. So the key stays on the relay computer and never goes to the TV. The relay only sends read requests (positions and balances). Don't share `.env`. To disconnect, run the script with `--disconnect`, then revoke the key at polymarket.us/developer.
+
+### Open CleanYourRoku when the TV turns on
+
+Set `ROKU_LAUNCH_ON_WAKE=1` in the relay computer's `.env` and restart the relay.
+Keep that computer awake and allow network control on the Roku. The relay polls
+power every two seconds. After standby or at least 30 seconds offline, it waits
+up to 25 seconds for Roku Home and opens the sideloaded channel once. Roku Home
+may appear briefly. Returning Home manually leaves you there. A network outage
+can also trigger this behavior if the TV reconnects on Home. Remove the setting
+and restart the relay to turn it off.
