@@ -22,8 +22,10 @@ from __future__ import annotations
 
 import argparse
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import getpass
 import json
+import math
 import os
 from pathlib import Path
 import sys
@@ -40,6 +42,7 @@ load_env()
 API = "https://api.polymarket.us"
 GATEWAY = "https://gateway.polymarket.us"  # public market data, no key
 MAX_BODY = 2_000_000
+TAKER_FEE = 0.0695  # the standard rate at docs.polymarket.us/fees; the API does not say which rate an account pays
 
 
 def session_path(config: Path) -> Path:
@@ -96,6 +99,12 @@ def signed_get(session: dict, path: str):
     return json.loads(body)
 
 
+def public_get(path: str):
+    request = Request(GATEWAY + path, headers={"Accept": "application/json", "User-Agent": "CleanYourRoku/1.2"})
+    with urlopen(request, timeout=8) as reply:
+        return json.loads(reply.read(MAX_BODY))
+
+
 _NAMES: dict[str, str] = {}
 
 
@@ -103,10 +112,7 @@ def market_name(slug: str) -> str:
     """The pick a market is about ("Bears" in "Pro Football Champion 2027"). Public, cached."""
     if slug not in _NAMES:
         try:
-            request = Request(f"{GATEWAY}/v1/market/slug/{quote(slug, safe='')}",
-                              headers={"Accept": "application/json", "User-Agent": "CleanYourRoku/1.2"})
-            with urlopen(request, timeout=8) as reply:
-                data = json.loads(reply.read(MAX_BODY))
+            data = public_get(f"/v1/market/slug/{quote(slug, safe='')}")
             market = data.get("market", data) if isinstance(data, dict) else {}
             _NAMES[slug] = str(market.get("title") or "").strip()
         except (OSError, ValueError):
@@ -128,8 +134,35 @@ def _short(text, limit):
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
+def cash_out(slug: str, size: float):
+    """What closing a position now would pay after the fee, or None if there are not enough buyers.
+
+    This is the value the app puts on each bet. Like a real sale it takes the best offers first,
+    so a large position in a quiet market is worth less than its size times the last price.
+    """
+    try:
+        book = public_get(f"/v1/markets/{quote(slug, safe='')}/book")["marketData"]
+    except HTTPError as error:
+        if error.code in (400, 404):   # no order book, as with a combo
+            return None
+        raise   # keep the last values rather than jump to a different kind for a minute
+    levels = [(_num(level.get("px")), _num(level.get("qty"))) for level in book.get("bids" if size > 0 else "offers") or []]
+    left, paid, fee = abs(size), 0.0, 0.0
+    for price, quantity in sorted(levels, reverse=size > 0):
+        sold = min(left, quantity)
+        paid += sold * (price if size > 0 else 1 - price)
+        fee += TAKER_FEE * sold * price * (1 - price)
+        left -= sold
+        if left < 0.01:
+            return math.floor((paid - round(fee, 2)) * 100 + 1e-6) / 100
+    return None
+
+
 def position_cards(session: dict):
-    """Dashboard cards: a summary, then one card per open position (largest first)."""
+    """Dashboard cards: a summary, then one card per open position (largest first).
+
+    As in the app, the total counts positions at their last price, and each bet shows its cash-out value.
+    """
     reply = signed_get(session, "/v1/portfolio/positions")
     positions = reply.get("positions") if isinstance(reply, dict) else None
     if not isinstance(positions, dict):
@@ -140,21 +173,26 @@ def position_cards(session: dict):
         cash = _num(usd.get("currentBalance"))
     except (OSError, ValueError, AttributeError):
         cash = None
-    rows = []
+    held = []
     for slug, p in positions.items():
         if not isinstance(p, dict) or p.get("expired"):
             continue
         size = _num(p.get("netPositionDecimal"), _num(p.get("netPosition")))
-        if abs(size) < 0.01:
-            continue
+        if abs(size) >= 0.01:
+            # cashValue is the position at its last price, whatever the API reference calls it.
+            held.append((_num(p.get("cashValue")), size, slug, p))
+    held.sort(key=lambda row: row[0], reverse=True)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        sales = list(pool.map(lambda row: cash_out(row[2], row[1]), held[:12]))
+    rows = []
+    for (last, size, slug, p), sale in zip(held, sales):
         meta = p.get("marketMetadata") if isinstance(p.get("marketMetadata"), dict) else {}
         cost = _num(p.get("cost"))
-        # cashValue: the docs' overview calls it the current value of the position.
-        value = _num(p.get("cashValue"))
+        value = last if sale is None else sale
         pnl = value - cost
         shares = abs(size)
-        avg = cost / shares if shares else 0.0
-        now = value / shares if shares else 0.0
+        avg = _num(p.get("costPerShare")) or cost / shares
+        now = last / shares
         pct = pnl / cost * 100 if cost else 0.0
         outcome = meta.get("outcome") or ("No" if size < 0 else "Yes")
         pick = market_name(meta.get("slug") or slug)
@@ -169,11 +207,10 @@ def position_cards(session: dict):
             "line": f"{shares:,.1f} sh  {avg * 100:.0f}c -> {now * 100:.0f}c",
         }))
     rows.sort(key=lambda row: row[0], reverse=True)
-    cards = [card for _, card in rows[:12]]
-    held = sum(value for value, _ in rows)
-    pnl_total = sum(card["pnl"] for _, card in rows)
-    total = held + (cash or 0.0)
-    detail = f"{len(rows)} open positions  ·  unrealized {pnl_total:+,.2f} USD"
+    cards = [card for _, card in rows]
+    pnl_total = sum(card["pnl"] for card in cards)
+    total = sum(row[0] for row in held) + (cash or 0.0)
+    detail = f"{len(held)} open positions  ·  unrealized {pnl_total:+,.2f} USD"
     if cash is not None:
         detail += f"  ·  cash ${cash:,.2f}"
     summary = {"title": f"Polymarket US portfolio ${total:,.2f}", "detail": detail,

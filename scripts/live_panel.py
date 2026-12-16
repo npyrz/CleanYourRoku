@@ -152,34 +152,55 @@ def live_limit_cards():
 TAG = re.compile(r"[a-z0-9-]{1,30}")
 
 
-def market_odds(market):
-    """(outcome names, prices) for an open market, or None."""
-    if market.get("closed") or market.get("acceptingOrders") is False:
+def market_odds(market, offers=None):
+    """(outcome names, prices) for a market people are trading, or None.
+
+    offers has the best (buy, sell) prices right now by token, or is None if they could not be read.
+    Polymarket's lists can be five minutes old, so a market without offers has stopped trading since.
+    """
+    if market.get("closed") or market.get("active") is False or market.get("acceptingOrders") is False:
         return None
     try:
         names = json.loads(market.get("outcomes") or "[]")
         prices = [float(x) for x in json.loads(market.get("outcomePrices") or "[]")]
     except (ValueError, TypeError):
         return None
-    if len(names) != len(prices) or not names:
+    if len(names) != len(prices) or not names or num(market.get("spread")) >= 0.5:   # no real offers: its "50%" means nothing
         return None
+    if offers is not None and len(prices) == 2:
+        buy, sell = offers.get(first_token(market), (0, 0))
+        if not 0 < buy <= sell < 1:
+            return None
+        if sell - buy <= 0.1:   # the middle of a wide gap is not a price; keep the listed one
+            prices = [(buy + sell) / 2, 1 - (buy + sell) / 2]
     return names, prices
 
 
-def event_card(title, markets, volume, tag):
+def first_token(market):
+    try:
+        return json.loads(market.get("clobTokenIds") or "[]")[0]
+    except (ValueError, TypeError, IndexError):
+        return None
+
+
+def undecided(price):
+    """A finished game stays listed at 100% until it is paid out; that is a result, not odds."""
+    return 0.01 <= round(price, 3) <= 0.99
+
+
+def event_card(title, markets, volume, tag, offers=None):
     """A game shows both sides' odds; a multi-outcome event shows its two favourites."""
     picks = []
     for market in markets:
-        odds = market_odds(market)
+        odds = market_odds(market, offers)
         if not odds:
             continue
         names, prices = odds
         if names != ["Yes", "No"]:
             picks = list(zip(names, prices))   # a game's moneyline
             break
-        if 0 < prices[0] < 1:
-            picks.append((market.get("groupItemTitle") or market.get("question") or "Yes", prices[0]))
-    picks = [(name, price) for name, price in picks if 0 < price < 1]
+        picks.append((market.get("groupItemTitle") or market.get("question") or "Yes", prices[0]))
+    picks = [(name, price) for name, price in picks if undecided(price)]
     if not title or not picks:
         return None
     picks.sort(key=lambda pick: pick[1], reverse=True)
@@ -200,29 +221,80 @@ def tag_id(tag):
     return TAG_IDS[tag]
 
 
-def polymarket_cards(tags):
-    """Top events by 24h volume in each chosen category (NFL, NBA, crypto...), interleaved.
+BUSY = {}   # category -> (when it was read, its busiest events)
+
+
+def busy_events(tag):
+    """A category's busiest events by 24h volume. Read every five minutes, as often as Polymarket renews the list.
 
     Uses /markets filtered by tag (about 100 KB) rather than /events, whose game
     entries carry hundreds of prop markets each (several MB per request).
     """
-    def one(tag):
-        markets = get_json(f"https://gamma-api.polymarket.com/markets?tag_id={tag_id(tag)}&active=true"
-                           "&closed=false&limit=40&order=volume24hr&ascending=false")
-        groups = {}
-        for market in markets:
-            if market.get("sportsMarketType") not in (None, "", "moneyline"):
-                continue   # skip spreads, totals and player props
-            event = (market.get("events") or [{}])[0]
-            key = event.get("id") or market.get("id")
-            group = groups.setdefault(key, {"title": event.get("title") or market.get("question"),
-                                            "volume": float(event.get("volume24hr") or 0), "markets": []})
-            group["markets"].append(market)
-            group["volume"] = max(group["volume"], float(market.get("volume24hr") or 0))
-        cards = [event_card(g["title"], g["markets"], g["volume"], tag) for g in groups.values()]
-        return [row for row in cards if row][:3]
+    when, events = BUSY.get(tag, (0, []))
+    if time.time() - when < 300:
+        return events
+    markets = get_json(f"https://gamma-api.polymarket.com/markets?tag_id={tag_id(tag)}&active=true"
+                       "&closed=false&limit=40&order=volume24hr&ascending=false")
+    groups = {}
+    for market in markets:
+        if market.get("sportsMarketType") not in (None, "", "moneyline"):
+            continue   # skip spreads, totals and player props
+        event = (market.get("events") or [{}])[0]
+        group = groups.setdefault(event.get("id") or market.get("id"), {
+            "id": event.get("id"), "title": event.get("title") or market.get("question"),
+            "volume": float(event.get("volume24hr") or 0), "markets": []})
+        group["markets"].append(market)
+        group["volume"] = max(group["volume"], float(market.get("volume24hr") or 0))
+    events = []
+    for group in groups.values():
+        first = group["markets"][0]
+        if group["id"] and not first.get("sportsMarketType") and (market_odds(first) or [[]])[0] == ["Yes", "No"]:
+            # The list only has the outcomes that traded most today, and those are often long
+            # shots. Read them all, or leave the event out: part of it would name a wrong favourite.
+            group["markets"] = _safe(favourites, group["id"])
+        if event_card(group["title"], group["markets"], group["volume"], tag):
+            events.append(group)
+        if len(events) == 4:   # one more than is shown, in case a game ends before the next read
+            break
+    BUSY[tag] = (time.time(), events)
+    return events
+
+
+def favourites(event_id):
+    """The six likeliest outcomes of an event, so a lead can change between two reads."""
+    rows = []
+    for market in get_json(f"https://gamma-api.polymarket.com/events/{int(event_id)}")["markets"]:
+        names, prices = market_odds(market) or ([], [])
+        if names == ["Yes", "No"] and undecided(prices[0]):
+            rows.append((prices[0], market))
+    rows.sort(key=lambda row: row[0], reverse=True)
+    return [market for _, market in rows[:6]]
+
+
+def live_offers(markets):
+    """The best (buy, sell) prices for each market now, by token, from the order book. None if it did not answer."""
+    body = json.dumps([{"token_id": token, "side": side} for token in map(first_token, markets) if token
+                       for side in ("BUY", "SELL")]).encode()
+    request = Request("https://clob.polymarket.com/prices", data=body,
+                      headers={"User-Agent": USER_AGENT, "Content-Type": "application/json"})
+    try:
+        with urlopen(request, timeout=10) as response:
+            return {token: (num(sides.get("BUY")), num(sides.get("SELL")))
+                    for token, sides in json.loads(response.read(MAX_BODY)).items()} or None
+    except (OSError, ValueError, TypeError, AttributeError) as exc:
+        print(f"live odds: {type(exc).__name__}", flush=True)
+        return None
+
+
+def polymarket_cards(tags):
+    """The top events in each chosen category (NFL, NBA, crypto...) at their current prices, interleaved."""
     with ThreadPoolExecutor(max_workers=4) as pool:
-        groups = list(pool.map(lambda tag: _safe(one, tag), tags))
+        found = list(pool.map(lambda tag: _safe(busy_events, tag), tags))
+    offers = live_offers([market for events in found for event in events for market in event["markets"]])
+    groups = []
+    for tag, events in zip(tags, found):
+        cards = [event_card(event["title"], event["markets"], event["volume"], tag, offers) for event in events]
+        groups.append([row for row in cards if row][:3])
     cards = []
     for i in range(3):
         cards.extend(group[i] for group in groups if len(group) > i)
@@ -676,7 +748,7 @@ class Feeds:
         stocks = pick_symbols(config, "stocks", ["SPY", "QQQ", "NVDA", "AAPL", "TSLA", "MSFT", "META", "GOOGL"])
         fetchers = {
             "ai": (60, ai_cards),
-            "markets": (180, lambda: polymarket_cards(pick_tags(config))),
+            "markets": (60, lambda: polymarket_cards(pick_tags(config))),
             "stocks": (120, lambda: stock_cards(stocks)),
             "crypto": (90, lambda: crypto_cards(pick_symbols(config, "crypto", ["BTC", "ETH", "SOL"]))),
             "news": (300, headlines),
@@ -694,9 +766,9 @@ class Feeds:
         us_key = polymarket_us.load_session(polymarket_us.session_path(self.config))
         if us_key:
             # A Polymarket US key (scripts/polymarket_us.py) wins over a polymarket.com wallet.
-            fetchers["positions"] = (120, lambda: polymarket_us.position_cards(us_key))
+            fetchers["positions"] = (60, lambda: polymarket_us.position_cards(us_key))
         elif WALLET.fullmatch(wallet):
-            fetchers["positions"] = (120, lambda: polymarket_positions(wallet))
+            fetchers["positions"] = (60, lambda: polymarket_positions(wallet))
         if self.push_only or now - self.pushed_at < 300:
             fetchers.pop("ai")  # a collector is pushing fresher numbers than this machine has
         with self.lock:

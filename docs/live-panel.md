@@ -51,8 +51,8 @@ A small relay on any always-on computer at home (a spare laptop is ideal) fetche
 | Crypto | Coinbase Exchange, 24h change | 90 s |
 | Fear & Greed | alternative.me | 30 min |
 | Scores | ESPN's public scoreboard: NFL, NBA, NHL, plus selected college teams | 1 min * |
-| Live odds | Polymarket events for each category | 3 min * |
-| My Polymarket | Polymarket US API with your key, or Polymarket Data API v2 for a polymarket.com wallet; read-only | 2 min * |
+| Live odds | polymarket.com: the busiest events in each category, at their current order-book price. The US exchange trades separately, so its odds can differ by a point or two | 1 min *; new events every 5 min |
+| My Polymarket | Polymarket US API with your key, or Polymarket Data API v2 for a polymarket.com wallet; read-only | 1 min * |
 | Market news | CNBC, and Yahoo Finance stories about the stocks you picked | 5 min |
 | AI news | TechCrunch AI | 10 min |
 | Tech news | The Verge, Ars Technica, CNBC Tech | 10 min |
@@ -176,9 +176,11 @@ The Polymarket card works with either Polymarket:
    ```
 
    Type the Key ID, then paste the Secret Key (it isn't shown as you type). The script checks the key with Polymarket and saves it to `.env` as `POLYMARKET_KEY_ID` and `POLYMARKET_SECRET_KEY`. You can also put them in `.env` yourself and run the script to check them.
-3. Within a minute, the dashboard shows your portfolio, cash and open positions.
+3. Within a minute, the dashboard shows your portfolio total and open positions.
 
-**Why it's built this way:** a Polymarket US key can place trades, and Polymarket doesn't offer a read-only key. So the key stays on the relay computer and never goes to the TV. The relay only sends read requests (positions and balances). Don't share `.env`. To disconnect, run the script with `--disconnect`, then revoke the key at polymarket.us/developer.
+**Two ways to value a bet:** as in the app, the total counts your positions at their last traded price, while each bet shows what you'd get by cashing out now: your shares sold to the buyers waiting in the order book, minus the fee. In a quiet market that can be much less, so the bets won't add up to the total. Polymarket's API doesn't say which fee rate your account pays, so the relay uses the standard 0.0695 (`TAKER_FEE` in `scripts/polymarket_us.py`).
+
+**Why it's built this way:** a Polymarket US key can place trades, and Polymarket doesn't offer a read-only key. So the key stays on the relay computer and never goes to the TV. The relay only sends read requests (positions, balances and public prices). Don't share `.env`. To disconnect, run the script with `--disconnect`, then revoke the key at polymarket.us/developer.
 
 ## Open CleanYourRoku when the TV turns on
 

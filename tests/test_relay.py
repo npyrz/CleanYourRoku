@@ -1,6 +1,7 @@
 """Check that feeds update independently and that the relay keeps strangers out. Uses no outside network."""
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import io
+import json
 import os
 from pathlib import Path
 import socket
@@ -85,6 +86,79 @@ class FeedTests(unittest.TestCase):
         with patch.object(live_panel, "_safe_rss", lambda url, _source: {"a": old, "b": new, "down": []}[url]):
             rows = live_panel.mixed(("a", "A"), ("b", "B"), ("down", "C"))
         self.assertEqual([row["title"] for row in rows], ["Fresh", "Old lead", "Older"])
+
+
+def market(name, price, token, volume=0, **extra):
+    """A made-up Polymarket market: a Yes/No outcome, or a game when name is a pair of teams."""
+    game = isinstance(name, tuple)
+    return {"outcomes": json.dumps(name if game else ["Yes", "No"]), "outcomePrices": json.dumps([str(price), str(1 - price)]),
+            "groupItemTitle": "" if game else name, "sportsMarketType": "moneyline" if game else None, "spread": 0.01,
+            "clobTokenIds": json.dumps([token, token + "-no"]), "active": True, "volume24hr": volume, **extra}
+
+
+class OddsTests(unittest.TestCase):
+    """Live odds, with made-up teams and prices."""
+
+    def cards(self, listed, events, offers):
+        def reply(url):
+            if "/tags/slug/" in url:
+                return {"id": 1}
+            if "/markets?" in url:
+                return listed
+            return events[url.rsplit("/", 1)[1]]
+        with patch.object(live_panel, "get_json", reply), patch.object(live_panel, "live_offers", lambda _markets: offers), \
+                patch.dict(live_panel.BUSY, clear=True), patch.dict(live_panel.TAG_IDS, clear=True):
+            return {row["event"]: row["odds"] for row in live_panel.polymarket_cards(["nfl"])}
+
+    def test_favourites_come_from_every_outcome(self):
+        cup = [{"id": "7", "title": "Cup winner"}]
+        everyone = [market("Long Shot", 0.02, "a"), market("Second", 0.2, "b"), market("Leader", 0.6, "c"),
+                    market("Team A", 0.5, "d", active=False), market("Other", 0.5, "e", spread=1)]
+        listed = [market("Long Shot", 0.02, "a", 900, events=cup)]
+        self.assertEqual(self.cards(listed, {"7": {"markets": everyone}}, None), {"Cup winner": "Leader 60%  ·  Second 20%"})
+        # The order book is newer than the list, so it decides who leads.
+        self.assertEqual(self.cards(listed, {"7": {"markets": everyone}}, {"a": (0.01, 0.03), "b": (0.54, 0.56), "c": (0.29, 0.31)}),
+                         {"Cup winner": "Second 55%  ·  Leader 30%"})
+        # Better no card than a long shot shown as the favourite.
+        self.assertEqual(self.cards(listed, {}, None), {})
+
+    def test_finished_games_are_left_out(self):
+        listed = [market(("Reds", "Blues"), 0.9995, "over", events=[{"id": "1", "title": "Reds vs. Blues"}]),
+                  market(("Golds", "Greens"), 0.9, "ended", events=[{"id": "2", "title": "Golds vs. Greens"}]),
+                  market(("Cats", "Dogs"), 0.4, "on", events=[{"id": "3", "title": "Cats vs. Dogs"}]),
+                  market(("Owls", "Bats"), 0.3, "thin", events=[{"id": "4", "title": "Owls vs. Bats"}])]
+        self.assertEqual(self.cards(listed, {}, {"over": (0.999, 1), "ended": (0.95, 0), "on": (0.24, 0.26), "thin": (0.1, 0.9)}),
+                         {"Cats vs. Dogs": "Dogs 75%  ·  Cats 25%", "Owls vs. Bats": "Bats 70%  ·  Owls 30%"})
+
+
+class BetTests(unittest.TestCase):
+    """Polymarket US positions, with made-up bets."""
+
+    BOOKS = {"cats": {"bids": [{"px": {"value": "0.40"}, "qty": "100"}, {"px": {"value": "0.50"}, "qty": "100"}]},
+             "dogs": {"offers": [{"px": {"value": "0.20"}, "qty": "500"}]},
+             "thin": {"bids": [{"px": {"value": "0.50"}, "qty": "5"}]}}
+
+    def book(self, path):
+        return {"marketData": self.BOOKS[path.split("/")[3]]}
+
+    def test_cash_out_sells_to_the_best_buyers_and_pays_the_fee(self):
+        with patch.object(polymarket_us, "public_get", self.book):
+            self.assertEqual(polymarket_us.cash_out("cats", 150), 67.43)   # 100 at 50c, 50 at 40c, less $2.57
+            self.assertEqual(polymarket_us.cash_out("dogs", -100), 78.89)  # a No is bought back: 100 at 80c, less $1.11
+            self.assertIsNone(polymarket_us.cash_out("thin", 150))
+
+    def test_bets_show_cash_out_and_the_total_shows_last_price(self):
+        def bet(size, cost, last):
+            return {"netPositionDecimal": str(size), "cost": {"value": str(cost)}, "cashValue": {"value": str(last)},
+                    "costPerShare": {"value": "0.30"}, "marketMetadata": {"title": "Cup winner", "outcome": "Yes"}}
+        replies = {"/v1/portfolio/positions": {"positions": {"cats": bet(150, 50, 75), "thin": bet(150, 50, 60)}},
+                   "/v1/account/balances": {"balances": [{"currentBalance": 5}]}}
+        with patch.object(polymarket_us, "signed_get", lambda _session, path: replies[path]), \
+                patch.object(polymarket_us, "public_get", self.book), patch.object(polymarket_us, "market_name", str.title):
+            total, cats, thin = polymarket_us.position_cards({})
+        self.assertEqual((total["value"], total["pnl"]), ("$140.00", 27.43))
+        self.assertEqual((cats["sym"], cats["value"], cats["pnl"], cats["line"]), ("Cats", "$67.43", 17.43, "150.0 sh  30c -> 50c"))
+        self.assertEqual(thin["value"], "$60.00")   # not enough buyers to price a sale
 
 
 class AccessTests(unittest.TestCase):
