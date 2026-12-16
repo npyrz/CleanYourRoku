@@ -2976,6 +2976,7 @@ sub crSkyInit()
     m.homeGlass = m.top.findNode("homeGlass")
     m.skyWant = ""        ' the loop that should be on screen, "" for the still photo
     m.skyMix = false
+    m.skyMusicSlot = ""
     m.skyUrl = ""
     m.skyPhase = "still"  ' still, frame (first picture loading), wait (video starting), play
     m.skyHold = invalid   ' set after an error, so a broken stream is not retried every second
@@ -3026,11 +3027,21 @@ sub crSky()
             if v = name then want = name
         end for
     end if
+    ' A new playlist can start while the same background is still playing.
+    musicSlot = ""
+    if m.dashOpen and m.lpData.musicSlot <> invalid then musicSlot = m.lpData.musicSlot
+    changed = (musicSlot <> m.skyMusicSlot)
+    if changed then
+        dbMusicStop()
+        m.dbFailed = 0
+        m.dbMixFailed = false
+        m.skyMusicSlot = musicSlot
+    end if
     mix = false
     if m.dashOpen and not busy then mix = dbMusicSync(want)
     if m.dbPlaying = true then want = ""
-    if want = m.skyWant and mix = m.skyMix then return
-    if m.skyMix and not mix then m.skyVideo.mute = true
+    if want = m.skyWant and mix = m.skyMix and not (mix and changed) then return
+    if m.skyMix and (not mix or changed) then m.skyVideo.mute = true
     m.skyMix = mix
     m.skyWant = want
     m.skyStart.control = "stop"
@@ -3048,6 +3059,7 @@ sub crSky()
     stream = want
     if mix then stream = "mix-" + want
     m.skyUrl = m.lpMedia + stream + ".m3u8"
+    if mix and musicSlot <> "" then m.skyUrl = m.skyUrl + "?slot=" + musicSlot
     m.skyPhase = "frame"
     frame = m.skyFrames[crSkyView()]
     uri = m.lpMedia + want + ".jpg"

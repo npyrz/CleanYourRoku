@@ -46,12 +46,12 @@ class Preferences(unittest.TestCase):
                 self.configure(**cfg)
 
     def test_music(self):
-        with patch.object(dashboard_music, "ROOT", self.root), patch.object(dashboard_music, "READY", {}):
+        with patch.object(dashboard_music, "ROOT", self.root), patch.object(dashboard_music, "PLAYLISTS", {}):
             dashboard_music.load()
-            self.assertFalse(dashboard_music.READY)
+            self.assertFalse(dashboard_music.PLAYLISTS)
             tracks = ["https://example.com/1.mp3", {"spotify": "reference", "audio": "https://example.com/2.mp3"}]
             (self.root / "music.local.json").write_text(json.dumps(dict(tracks=tracks)))
             with patch.object(dashboard_music, "prepare", side_effect=lambda url: Path(url)):
-                self.assertEqual(list(dashboard_music.configured_tracks()), ["1.mp3", "2.mp3"])
+                self.assertEqual(list(dashboard_music.configured_tracks(tracks)), ["1.mp3", "2.mp3"])
             with self.assertRaises(ValueError):
                 dashboard_music.prepare("https://open.spotify.com/track/example")

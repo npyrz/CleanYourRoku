@@ -1,4 +1,6 @@
-"""Prepare private dashboard tracks and one reusable HLS audio rendition."""
+"""Prepare private dashboard playlists and switch them by local wall time."""
+from dataclasses import dataclass
+from datetime import datetime, time, timedelta
 import hashlib
 import json
 from pathlib import Path
@@ -7,13 +9,65 @@ import sys
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
-from local_env import ROOT
+from local_env import ROOT, zone
 import sky_loop
 
 CACHE = ROOT / "build" / "dashboard-music"
 MP3_BITRATE = 160_000
-READY = {}
-SOUNDTRACK = None
+
+
+@dataclass(frozen=True)
+class Playlist:
+    tracks: dict
+    audio: Path | None
+
+
+@dataclass(frozen=True)
+class Window:
+    start: time
+    end: time
+
+    def contains(self, now):
+        clock = now.time()
+        if self.start < self.end:
+            return self.start <= clock < self.end
+        return clock >= self.start or clock < self.end
+
+    def next_change(self, now):
+        boundary = self.end if self.contains(now) else self.start
+        change = datetime.combine(now.date(), boundary, now.tzinfo)
+        if change <= now:
+            change += timedelta(days=1)
+        return int(change.timestamp())
+
+
+SILENT = Playlist({}, None)
+PLAYLISTS = {}
+OVERNIGHT = None
+
+
+def slot(now):
+    return "night" if OVERNIGHT and OVERNIGHT.contains(now) else "day"
+
+
+def panel(now):
+    key = slot(now)
+    current = PLAYLISTS.get(key, SILENT)
+    data = {"music": list(current.tracks), "soundtrack": current.audio is not None}
+    if OVERNIGHT:
+        data.update(musicSlot=key, musicChangeAt=OVERNIGHT.next_change(now))
+    return data
+
+
+def audio_for(name):
+    # A segment request for the previous mix can still be in flight at a switch.
+    if name.startswith("mix-") and name.endswith("-dash.m3u8"):
+        return PLAYLISTS.get(slot(datetime.now(zone())), SILENT).audio
+    for playlist in tuple(PLAYLISTS.values()):
+        audio = playlist.audio
+        if audio and (name == audio.name or (name.startswith(audio.stem + "-") and name.endswith(".ts"))):
+            return audio
+    return None
 
 
 def download(url, work):
@@ -113,29 +167,43 @@ def master(scene, audio):
 
 
 def load():
-    global SOUNDTRACK
-    # Publish the finished playlist together. Otherwise the TV switches to a
-    # still and starts track one again when the HLS rendition becomes ready.
-    tracks = configured_tracks()
-    if tracks:
-        try:
-            SOUNDTRACK = soundtrack(tracks)
-        except (ImportError, OSError, ValueError, subprocess.SubprocessError) as exc:
-            print(f"Dashboard audio-only fallback ({type(exc).__name__})", flush=True)
-        READY.update(tracks)
-
-
-def configured_tracks():
+    global OVERNIGHT
+    PLAYLISTS.clear()
+    OVERNIGHT = None
     path = ROOT / "music.local.json"
     if not path.exists():
-        return {}
+        return
     try:
-        tracks = json.loads(path.read_text(encoding="utf-8-sig"))["tracks"]
-        if not isinstance(tracks, list):
+        config = json.loads(path.read_text(encoding="utf-8-sig"))
+        groups = {"day": config["tracks"]}
+        window = None
+        if "overnight" in config:
+            night = config["overnight"]
+            groups["night"] = night["tracks"]
+            window = Window(time.fromisoformat(night["from"]), time.fromisoformat(night["until"]))
+            if window.start == window.end or window.start.tzinfo or window.end.tzinfo:
+                raise ValueError()
+        if not all(isinstance(tracks, list) for tracks in groups.values()):
             raise ValueError()
+        OVERNIGHT = window
     except (OSError, KeyError, TypeError, ValueError):
-        print("Check music.local.json: expected a tracks array", flush=True)
-        return {}
+        print("Check music.local.json tracks and optional overnight hours", flush=True)
+        return
+    # Load the current slot first. Publish each playlist only once its HLS
+    # audio is ready, so opening the dashboard never restarts the first track.
+    current = slot(datetime.now(zone()))
+    for key in sorted(groups, key=lambda k: k != current):
+        tracks = configured_tracks(groups[key])
+        audio = None
+        if tracks:
+            try:
+                audio = soundtrack(tracks)
+            except (ImportError, OSError, ValueError, subprocess.SubprocessError) as exc:
+                print(f"Dashboard audio-only fallback ({type(exc).__name__})", flush=True)
+        PLAYLISTS[key] = Playlist(tracks, audio)
+
+
+def configured_tracks(tracks):
     tracks_by_name = {}
     for i, entry in enumerate(tracks, 1):
         try:

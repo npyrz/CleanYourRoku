@@ -167,6 +167,23 @@ For simultaneous music and video, update both the launcher and the relay to vers
 
 If a previous version cached a set that stops at exactly one hour, stop the relay, move `build/dashboard-music/` aside and restart the updated relay. It will rebuild the playlist from `music.local.json` as long as the original links still work. Keep the old folder until you verify the new audio. Already complete sets need no rebuild.
 
+### Optional overnight playlist
+
+With launcher 1.1.21 and its matching relay, add an `overnight` section to `music.local.json` to switch playlists while the dashboard stays open. The relay uses the configured local time zone. Times use a 24-hour clock. The example starts the second playlist at 22:00 and returns to the main list at 07:00.
+
+```json
+{
+  "tracks": ["https://example.com/day.mp3"],
+  "overnight": {
+    "from": "22:00",
+    "until": "07:00",
+    "tracks": ["https://example.com/night.mp3"]
+  }
+}
+```
+
+Restart the relay after editing. Leave out `overnight` for a single all-day playlist, or set its `tracks` to `[]` for quiet hours. The switch follows local time through daylight saving changes. An unavailable overnight playlist stays silent.
+
 
 ## Install
 

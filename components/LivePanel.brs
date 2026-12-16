@@ -88,6 +88,11 @@ sub lpReceive()
         m.lpOnline = true
         m.lpErrors = 0
         m.lpData = payload
+        ' Poll at the next scheduled transition even if the dashboard is already open.
+        if payload.musicChangeAt <> invalid and payload.serverTime <> invalid then
+            remaining = payload.musicChangeAt - payload.serverTime
+            if remaining > 0 and remaining < m.lpTicksToFetch then m.lpTicksToFetch = remaining
+        end if
         if Type(payload.videos) = "roArray" then m.lpVideos = payload.videos
         m.lpReceived.Mark()
     else
