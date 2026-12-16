@@ -12,7 +12,7 @@ This project exists to help prove one thing: **control should be the default.** 
 
 ### Got a different Roku model? Add your notes.
 
-This project has only been tested on one Roku streaming player and one Vizio TV. Your device is probably different, and that's exactly what's needed.
+This project has only been tested on one Roku streaming player, one onn. Roku TV and one Vizio TV. Your device is probably different, and that's exactly what's needed.
 
 Tell us:
 
@@ -37,13 +37,14 @@ Typos, unclear steps, a setting that moved in a newer Roku update: all welcome. 
 
 ## How to contribute
 
-**The easy way (no Git needed):** [open an issue](https://github.com/uxdreamer/CleanYourRoku/issues/new) and paste your notes. You can drag screenshots straight into the box.
+**The easy way (no Git needed):** open an issue on the [original project](https://github.com/uxdreamer/CleanYourRoku/issues/new), or [here](https://github.com/npyrz/CleanYourRoku/issues/new) if it's about the dashboard, relay or skyline, and paste your notes. You can drag screenshots straight into the box.
 
 **The Git way:**
 
 1. Fork the repo.
 2. Make your change. Put images in `images/` and keep them reasonably sized.
-3. Open a pull request with a short description of what you changed and why.
+3. If you changed a script, run `python3 -m unittest discover -s tests`. It needs `pillow` and `tzdata`, and never touches your TV.
+4. Open a pull request with a short description of what you changed and why.
 
 Never include API keys, tokens or passwords. See [SECURITY.md](SECURITY.md).
 

@@ -184,7 +184,6 @@ With launcher 1.1.21 and its matching relay, add an `overnight` section to `musi
 
 Restart the relay after editing. Leave out `overnight` for a single all-day playlist, or set its `tracks` to `[]` for quiet hours. The switch follows local time through daylight saving changes. An unavailable overnight playlist stays silent.
 
-
 ## Install
 
 ### Step 0: Privacy settings (no code needed)
@@ -230,8 +229,6 @@ python3 scripts/pull_logos.py --roku <ROKU_IP>
 ```
 
 Why pull them yourself: app logos are other companies' trademarks, so they aren't in this repo. `pull_logos.py` asks your own Roku for the icons of the apps you listed and saves them to `images/` on your computer. `.gitignore` keeps them out of Git. Until you run it, app tiles stay blank, and the logo downloader skips apps that aren't installed. Hide those IDs to remove blank tiles.
-
-For rounded corners that match the launcher's tiles, install Pillow first (`pip3 install pillow`). Without it, the logos still work but stay square.
 
 If you get a 403 error, see the [FAQ](docs/faq.md#i-get-a-403-error).
 

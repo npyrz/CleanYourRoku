@@ -40,7 +40,7 @@ If the *install page* (`http://<ROKU_IP>`) rejects you instead, that's usually a
   ```
   Logos only need to be about 290×218. That's what the [logo puller](roku-setup.md#6-pull-your-app-logos) saves.
 - **Remove images you don't use.** Anything in `images/` goes into the zip, even if the code never references it.
-- **Load big pictures from the web.** The launcher's background and the sample My Channel pictures load from `https://cleanyourroku.com/media/`, with tiny copies (`bg_tiny.jpg`, `app_family_tiny.jpg`) in the zip in case that fails. To use your own background, change the background `Poster` in `HomeScene.xml` to your own `https://` link, or to a JPEG in `images/`. JPEG is often far smaller than PNG for photos.
+- **Load big pictures from the web.** The sample My Channel pictures load from `https://cleanyourroku.com/media/`, so they don't count toward the package. You can do the same with an `https://` link to your own. The moving skyline isn't in the package either: it streams from [the relay](live-panel.md#the-skyline-video). Only the two still skylines in `images/weather/` are. JPEG is often far smaller than PNG for photos.
 - **Keep My Channel photos around 1280×720 JPEG.** See [my-channel.md](my-channel.md#keep-it-under-4-mb).
 
 ---

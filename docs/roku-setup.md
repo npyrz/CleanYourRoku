@@ -2,9 +2,9 @@
 
 This guide puts the **CleanYourRoku launcher**, a home screen with only your apps, on your Roku. You'll need:
 
-- A Roku device. This was tested on a Roku streaming player.
+- A Roku device. The original was tested on a Roku streaming player, and this fork on one onn. Roku TV.
 - A computer on the **same Wi-Fi** as the Roku
-- Python 3, only for the optional logo step
+- Python 3.10 or newer, to pull your app logos and build the zip
 - About 20 minutes
 
 Haven't done [Step 0: privacy settings](roku-privacy-settings.md) yet? Start there. It needs no code and turns off most of the tracking.
@@ -50,7 +50,7 @@ Log in with username **`rokudev`** and the password you just set.
 Roku installs apps from a zip file. The `manifest` file has to be at the **top level** of the zip, not inside a folder. From the repo folder:
 
 ```bash
-pip3 install pillow   # once
+pip3 install pillow tzdata   # once
 python3 scripts/build_zip.py
 ```
 
@@ -92,7 +92,7 @@ App logos belong to their companies, so they aren't in the repo, and app tiles s
 python3 scripts/pull_logos.py --roku <ROKU_IP>
 ```
 
-This downloads each listed app's icon from your Roku into `images/`. An app that isn't installed on your Roku gets skipped, so remove it from the list or install it first. `.gitignore` keeps logos out of the repo. Then rebuild the zip (step 3) and reinstall (step 4).
+This downloads each listed app's icon from your Roku into `images/`. An app that isn't installed on your Roku gets skipped, so hide it or install it first. `.gitignore` keeps logos out of the repo. Then rebuild the zip (step 3) and reinstall (step 4).
 
 **Why from your Roku:** the icons come from apps you already have, on a device you own, over your own network. Nothing gets scraped from the internet.
 
@@ -140,7 +140,7 @@ Type `genkey` and press Enter. It prints a **password** and a **DevID**. Save bo
 
 Be clear-eyed about the limits, so the decision to use it is an informed one:
 
-- **Home goes to Roku's home.** Pressing Back inside Netflix or another app you opened from the launcher brings you back to the launcher. The Home button on your remote always opens Roku's own home screen; Roku controls that, and an app can't override it. Tip: you can jump back to the launcher from any computer on your Wi-Fi with `curl -d '' http://<ROKU_IP>:8060/launch/dev`. That's the same command behind the one-tap "CleanYourRoku" button on the [phone remote](../scripts/rokuremote.py) (work in progress: only that button works so far).
+- **Home goes to Roku's home.** On a streaming player, pressing Back inside Netflix or another app you opened from the launcher brings you back to the launcher. On the onn. Roku TV it goes to Roku's home. The Home button on your remote always opens Roku's own home screen; Roku controls that, and an app can't override it. Tip: you can jump back to the launcher from any computer on your Wi-Fi with `curl -d '' http://<ROKU_IP>:8060/launch/dev`. That's the same command behind the one-tap "CleanYourRoku" button on the [phone remote](../scripts/rokuremote.py) (work in progress: only that button works so far).
 - **It curates; it doesn't control.** The launcher changes what you *see*. It doesn't uninstall, block or lock any apps.
 - **Roku's home is still there.** The launcher is an alternative home, not a replacement for Roku's.
 

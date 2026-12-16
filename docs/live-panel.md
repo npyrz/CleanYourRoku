@@ -31,6 +31,7 @@
 | Open the dashboard | **Play**, or **Up** to the top bar and **OK** on Dashboard. It also opens by itself after 2 minutes idle on Home |
 | Close it | **Back** or **Play** |
 | Open Settings | **Up** to the top bar, then **OK** on Settings |
+| Skip to the next ticker story | **Instant replay** on Home |
 | Set a sleep timer, change the picture | **\*** opens the TV's own menu. Roku TVs keep that button for themselves while a video plays, and the skyline is a video |
 
 In **Settings** you can stop the dashboard from opening by itself, and choose how the small ticker on Home looks (**Bottom**, **Side** or **Off**) and which feeds it shows. The launcher remembers your choices.
@@ -62,6 +63,10 @@ A small relay on any always-on computer at home (a spare laptop is ideal) fetche
 
 \* Paused while the TV isn't asking for data.
 
+Each feed updates on its own, so a slow or broken site doesn't hold up the others. If one stops working, its last numbers stay for a few refreshes and then disappear instead of passing for live ones. Cards that mix several news sources take an even share from each and put the newest stories first. Stock prices stop at the close; the time on the card is the last trade.
+
+The relay also makes a small picture for the first five stories in each news feed and deletes it after four days. Story links come from other people's websites, so it never follows one to an address on your home network.
+
 ### Run the relay
 
 It needs Python 3.11 or later and `pip3 install pillow cryptography tzdata`:
@@ -72,10 +77,10 @@ python3 scripts/live_panel.py --config build/live-panel.local.json
 
 That file holds optional [preferences](#preferences). The relay runs without it.
 
-See [apps and location](../README.md#apps-and-location) and [dashboard music](../README.md#dashboard-music) for optional settings. Copy `scripts/`, your `.env`, `build/live-panel.local.json`, optional `config.local.json` and `music.local.json`, and `build/video/` to the computer that will run it. Then make it start by itself. On Windows, use Task Scheduler: run `pythonw.exe` with the command above **at startup**, **whether the user is logged on or not**, and restart on failure. Started that way it writes to `build/live-panel.log`.
+See [apps and location](../README.md#apps-and-location) and [dashboard music](../README.md#dashboard-music) for optional settings. Copy `scripts/`, your `.env`, `build/live-panel.local.json`, optional `config.local.json` and `music.local.json`, and `build/video/` to the computer that will run it. Then make it start by itself. On Windows, use Task Scheduler: run `pythonw.exe` with the command above **at startup**, **whether the user is logged on or not**, and restart on failure. Started that way it writes to `build/live-panel.log`. If the relay won't start, look there first: a mistake in `.env` or `config.local.json` shows up on the last line.
 
 - **Reserve the addresses.** In your router, give the relay computer and the Roku fixed addresses. If either changes, the TV can't find the relay.
-- **Open one port, for one device.** Add a firewall rule for the relay's port (8769) that only allows the Roku's address. The relay also refuses anyone but the Roku, its own computer and your Tailscale network, and every request needs the token.
+- **Open one port, for one device.** Add a firewall rule for the relay's port (8769) that only allows the Roku's address, plus the Tailscale address of a PC that [sends AI usage](#ai-usage-when-the-relay-runs-on-another-machine). The relay also refuses anyone but the Roku, its own computer and your Tailscale network, and every request needs the token.
 
 ### The skyline video
 
@@ -112,6 +117,7 @@ Every secret and local address comes from environment variables. Copy `.env.exam
 |---|---|
 | `ROKU_IP`, `LIVE_PANEL_HOST`, `LIVE_PANEL_PORT` | Your Roku's address, and the address and port the TV uses to reach the relay |
 | `LIVE_PANEL_BIND` | Optional. The address the relay listens on, if it isn't `LIVE_PANEL_HOST`. `0.0.0.0` also answers on Tailscale |
+| `ROKU_LAUNCH_ON_WAKE` | Optional. `1` [opens the launcher when the TV turns on](#open-cleanyourroku-when-the-tv-turns-on) |
 | `AI_USAGE` | Set to `push` when another PC sends the AI numbers (below) |
 | `PANEL_TIMEZONE` | Time zone for times and "today". Overrides the configured location. Default `America/Chicago` |
 | `LIVE_PANEL_TOKEN` | 48 random hex characters; the Roku must send it to get any data |
@@ -174,12 +180,8 @@ The Polymarket card works with either Polymarket:
 
 **Why it's built this way:** a Polymarket US key can place trades, and Polymarket doesn't offer a read-only key. So the key stays on the relay computer and never goes to the TV. The relay only sends read requests (positions and balances). Don't share `.env`. To disconnect, run the script with `--disconnect`, then revoke the key at polymarket.us/developer.
 
-### Open CleanYourRoku when the TV turns on
+## Open CleanYourRoku when the TV turns on
 
-Set `ROKU_LAUNCH_ON_WAKE=1` in the relay computer's `.env` and restart the relay.
-Keep that computer awake and allow network control on the Roku. The relay polls
-power every two seconds. After standby or at least 30 seconds offline, it waits
-up to 25 seconds for Roku Home and opens the sideloaded channel once. Roku Home
-may appear briefly. Returning Home manually leaves you there. A network outage
-can also trigger this behavior if the TV reconnects on Home. Remove the setting
-and restart the relay to turn it off.
+Set `ROKU_LAUNCH_ON_WAKE=1` in the relay computer's `.env` and restart the relay. Keep that computer awake and allow [network control](faq.md#i-get-a-403-error) on the Roku.
+
+The relay checks the TV's power every two seconds. After standby or at least 30 seconds offline, it waits up to 25 seconds for Roku Home and opens the launcher once, so Roku Home may appear briefly. Going Home yourself leaves you there. A network outage can also trigger this if the TV reconnects on Home. To turn it off, remove the setting and restart the relay.

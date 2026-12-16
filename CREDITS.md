@@ -20,7 +20,8 @@ cleanyourtv covers Android and Google TVs. CleanYourRoku takes the same idea to 
 | ChatGPT image generation | Artwork |
 | Figma | Designing the home screen layout and banner |
 | [Inter](https://github.com/rsms/inter) | Launcher and dashboard font (SIL Open Font License 1.1; licence in `fonts/`) |
-| [Open-Meteo](https://open-meteo.com), Polymarket, Yahoo Finance, CNBC, Coinbase, NPR, Block Club Chicago, TechCrunch, The Verge, Ars Technica, Hacker News, alternative.me, ESPN, Chicago Bears, Claude/OpenAI/GitHub status pages, LiteLLM price list (AI cost) | Public data shown on the dashboard |
+| [Open-Meteo](https://open-meteo.com), Polymarket, Yahoo Finance, CNBC, Coinbase, NPR, Block Club Chicago, TechCrunch, The Verge, Ars Technica, Hacker News, alternative.me, ESPN, Google News (local news outside Chicago), Claude/OpenAI/GitHub status pages, LiteLLM price list (AI cost) | Public data shown on the dashboard |
+| [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [FFmpeg](https://ffmpeg.org) | Preparing the optional dashboard music and the skyline video |
 
 ### Chicago footage
 

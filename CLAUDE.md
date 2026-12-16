@@ -52,7 +52,10 @@ CREDITS.md                Inspiration (Gathin23/cleanyourtv), tools, contributor
 docs/                     Guides: privacy settings, Roku setup, dashboard and relay, My Channel, Jellyfin, Vizio, ad muter, FAQ, research
 docs/media/               Showcase clip and stills (made-up sample data only; not packed into the zip)
 manifest                  App metadata (title, version, icons)
+config.example.json       Template for config.local.json: favourite apps, hidden apps, city (the real file is git-ignored)
+music.example.json        Template for music.local.json: dashboard playlists and overnight hours (the real file is git-ignored)
 source/main.brs           Entry point: creates HomeScene
+source/home.json          Default app list and city; build_zip.py merges config.local.json into the zip's copy
 source/jellyfin.json      Music button settings (placeholders only; the build fills in real values)
 mychannel.json            My Channel content (made-up sample family, photos, videos, recipes, music, links); people edit this, not code
 components/HomeScene.xml  App grid (catalog in source/home.json), clock and weather, skyline video, top bar (Dashboard, Settings, Music) and pop-ups, My Channel page, key handling
@@ -62,7 +65,7 @@ components/AppTile.xml    One grid tile (the app's logo, focus ring and shadow)
 components/LivePanel.*    Home ticker (rotating feed card) and the Settings screen
 components/Dashboard.xml  Full-screen dashboard of every feed, on frosted-glass cards
 components/Theme.brs      Shared fonts, colours, "5m ago" times and weather icons
-components/WeatherTask.xml, LivePanelTask.xml  Fetch Chicago weather and the relay's feeds
+components/WeatherTask.xml, LivePanelTask.xml  Fetch the configured city's weather and the relay's feeds
 fonts/                    Inter (SIL Open Font License), trimmed by scripts/make_fonts.py
 images/ui/                Glass 9-patches and icons, drawn by scripts/make_ui_art.py
 images/weather/           Still skylines and rain, snow and fog sprites, used when the video isn't available
@@ -74,10 +77,16 @@ scripts/make_qr.py        Makes QR code images for My Channel's Share Links (nee
 scripts/rokuremote.py     Phone remote (work in progress; only the CleanYourRoku button works so far)
 scripts/build_zip.py      Builds build/cleanyourroku.zip (rounds and shrinks logos, injects the relay address)
 scripts/live_panel.py     Home relay: dashboard feeds, pictures and skyline video for the Roku (docs/live-panel.md)
+scripts/panel_art.py      Draws the relay's stock charts, allowance rings and news pictures; only fetches pictures from public addresses
+scripts/dashboard_music.py  Prepares music.local.json playlists and switches them by local time
+scripts/home_config.py    Reads and checks config.local.json for the build, the logo puller and the relay
+scripts/local_env.py      Reads .env and the dashboard's time zone
 scripts/make_skyline.py   Renders the moving Chicago backgrounds; its card boxes must match Dashboard.xml and HomeScene.xml
 scripts/sky_loop.py       Makes a one-minute video loop play as one long film (Roku stops at loop markers)
 scripts/polymarket_us.py  Polymarket US key setup and positions for the relay (key stays in the git-ignored .env)
 scripts/ai_usage.py       AI token and cost totals from Claude Code and Codex logs; --push sends them to a relay elsewhere
+scripts/make_ui_art.py, make_weather_art.py, make_fonts.py  One-off generators for images/ui, images/weather and fonts/
+tests/                    python3 -m unittest discover -s tests (no TV or outside network needed; run before committing script changes)
 ```
 
 ## Roku facts to keep straight
