@@ -23,13 +23,16 @@ import sys
 import threading
 import time
 from urllib.parse import quote
-from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
+from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 
 from home_config import settings
 from local_env import ROOT, env, load_env, zone
 
 load_env()  # secrets come from the git-ignored .env or real environment variables
+(ROOT / "build").mkdir(exist_ok=True)
+if sys.stdout is None:   # pythonw has no console: keep notes since the last start in a file, start-up errors included
+    sys.stdout = sys.stderr = open(ROOT / "build" / "live-panel.log", "w", encoding="utf-8", buffering=1)
 
 import dashboard_music  # noqa: E402
 import ai_usage  # noqa: E402
@@ -45,23 +48,16 @@ VIDEO_DIR = ROOT / "build" / "video"      # made by scripts/make_skyline.py
 TAILSCALE = ipaddress.ip_network("100.64.0.0/10")
 
 
-class NoCredentialRedirect(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
-def read_url(url, headers=None, limit=MAX_BODY):
-    req = Request(url, headers={"User-Agent": USER_AGENT, **(headers or {})})
-    send = build_opener(NoCredentialRedirect()).open if headers else urlopen
-    with send(req, timeout=10) as response:
-        data = response.read(limit + 1)
-    if len(data) > limit:
+def read_url(url):
+    with urlopen(Request(url, headers={"User-Agent": USER_AGENT}), timeout=10) as response:
+        data = response.read(MAX_BODY + 1)
+    if len(data) > MAX_BODY:
         raise ValueError("Feed exceeded its response limit")
     return data
 
 
-def get_json(url, headers=None, limit=MAX_BODY):
-    return json.loads(read_url(url, headers, limit))
+def get_json(url):
+    return json.loads(read_url(url))
 
 
 def stamp(timestamp):
@@ -334,7 +330,6 @@ def stock_cards(symbols):
             name = STOCK_NAMES.get(symbol) or short_text(meta.get("shortName") or symbol, 18)
             # The dashboard reads the time from the front of the detail line.
             return card(f"{symbol}  ·  ${price:,.2f}{move}", f"{stamp(updated)}  ·  {name}  ·  Yahoo Finance, may be delayed",
-                       
                         sym=symbol, name=name, price=f"{price:,.2f}", change=change, spark=spark)
         except (OSError, ValueError, KeyError, TypeError, IndexError):
             return None
@@ -421,7 +416,7 @@ FILLER = re.compile(r"market (?:size|forecast|report|research|to (?:grow|reach|h
 
 
 def mixed(*feeds, limit=12, hours=72):
-    """Several feeds in one list, one story from each in turn. A feed that fails is skipped."""
+    """Several feeds in one list: an even share of stories from each, newest first. A feed that fails is skipped."""
     with ThreadPoolExecutor(max_workers=len(feeds)) as pool:
         lists = list(pool.map(lambda feed: _safe_rss(*feed), feeds))
     oldest = time.time() - hours * 3600
@@ -434,7 +429,7 @@ def mixed(*feeds, limit=12, hours=72):
             if i < len(rows) and rows[i]["title"].lower() not in seen:
                 seen.add(rows[i]["title"].lower())
                 out.append(rows[i])
-    return out[:limit]
+    return sorted(out[:limit], key=lambda row: row.get("ts") or 0, reverse=True)
 
 
 def _safe_rss(url, source):
@@ -569,7 +564,7 @@ def scores(leagues):
                                       tv=short_text(networks[0], 14) if networks else "", away=sides[0], home=sides[1])))
         return games
     with ThreadPoolExecutor(max_workers=len(leagues) or 1) as pool:
-        games = [g for batch in pool.map(one, leagues) for g in batch]
+        games = [g for batch in pool.map(lambda code: _safe(one, code), leagues) for g in batch]
     return [c for _, c in sorted(games, key=lambda g: g[0])][:40]
 
 
@@ -620,6 +615,7 @@ class Feeds:
         self.last_tv_poll = 0.0
         self.data = {}
         self.attempted = {}
+        self.running = set()
         self.pushed_at = 0.0
         self.lock = threading.Lock()
         self.wake = threading.Event()
@@ -662,8 +658,12 @@ class Feeds:
             print(f"ai usage: could not save ({type(exc).__name__})", flush=True)
 
     def refresh(self):
+        pruned = 0.0
         while True:
             try:
+                if time.time() - pruned >= 86400:
+                    THUMBS.prune()
+                    pruned = time.time()
                 self.refresh_once()
             except Exception as exc:  # keep serving; one bad pass must not stop the loop
                 print(f"refresh: {type(exc).__name__}: {exc}", flush=True)
@@ -713,28 +713,32 @@ class Feeds:
                 with self.lock:
                     if key in self.data and now - self.data[key]["fetchedAt"] > seconds * 3:
                         del self.data[key]
-        jobs = {key: job for key, job in fetchers.items() if now - self.attempted.get(key, 0) >= job[0]}
-        if not jobs:
-            return
-        with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
-            futures = {key: (seconds, pool.submit(fetch)) for key, (seconds, fetch) in jobs.items()}
-            for key, (seconds, future) in futures.items():
+        for key, (seconds, fetch) in fetchers.items():
+            # A request that never ends gets a second chance after five minutes.
+            if now - self.attempted.get(key, 0) >= (max(seconds, 300) if key in self.running else seconds):
                 self.attempted[key] = now
-                try:
-                    cards = future.result()
-                except Exception as exc:
-                    code = getattr(exc, "code", None)
-                    print(f"{key}: {type(exc).__name__}{f' {code}' if code else ''}", flush=True)
-                    cards = []
-                with self.lock:
-                    if cards:
-                        self.data[key] = {"cards": cards, "fetchedAt": int(time.time())}
-                        continue
-                    self.attempted[key] = now - max(0, seconds - 60)   # nothing came back: try again in a minute
-                    if key == "ai" and self.pushed_at:
-                        pass  # keep the last push while the coding PC sleeps; the TV hides it once stale
-                    elif key in self.data and now - self.data[key]["fetchedAt"] > seconds * 3:
-                        del self.data[key]
+                self.running.add(key)
+                threading.Thread(target=self.update, args=(key, seconds, fetch), daemon=True).start()
+
+    def update(self, key, seconds, fetch):
+        """Fetch one feed. Each has its own thread, so a slow or stuck site never holds up the others."""
+        try:
+            cards = fetch()
+        except Exception as exc:
+            code = getattr(exc, "code", None)
+            print(f"{key}: {type(exc).__name__}{f' {code}' if code else ''}", flush=True)
+            cards = []
+        now = time.time()
+        with self.lock:
+            self.running.discard(key)
+            if cards:
+                self.data[key] = {"cards": cards, "fetchedAt": int(now)}
+                return
+            self.attempted[key] = now - max(0, seconds - 60)   # nothing came back: try again in a minute
+            if key == "ai" and self.pushed_at:
+                pass  # keep the last push while the coding PC sleeps; the TV hides it once stale
+            elif key in self.data and now - self.data[key]["fetchedAt"] > seconds * 3:
+                del self.data[key]
 
 
 MEDIA_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,60}\.(m3u8|ts|jpg)")
@@ -810,8 +814,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
     args = parser.parse_args()
-    if sys.stdout is None:   # pythonw has no console: keep notes since the last start in a file
-        sys.stdout = sys.stderr = open(ROOT / "build" / "live-panel.log", "w", encoding="utf-8", buffering=1)
     config = read_config(args.config)
     # Environment (.env) first; the old keys in the JSON config still work.
     # LIVE_PANEL_HOST is the address the TV calls. LIVE_PANEL_BIND=0.0.0.0 also answers on this
@@ -927,15 +929,13 @@ def main():
                 self.wfile.write(memoryview(data)[first:last + 1])
 
         def do_POST(self):
-            # Only the AI usage collector posts here, from this network, with the same token as the TV.
+            # Only the AI usage collector posts here, from this PC or over Tailscale, with the same token as the TV.
             try:
-                ip = ipaddress.ip_address(self.client_address[0])
-                private = ip.is_private or ip in TAILSCALE
                 length = int(self.headers.get("Content-Length") or 0)
             except ValueError:
-                private, length = False, 0
-            if (self.path != "/usage" or not private or not 0 < length <= 262_144
-                    or not secrets.compare_digest(self.headers.get("X-Token") or "", token)):
+                length = 0
+            if (self.path != "/usage" or not trusted(self.client_address[0], host) or not 0 < length <= 262_144
+                    or not secrets.compare_digest((self.headers.get("X-Token") or "").encode(), token.encode())):
                 return self.refuse()
             try:
                 cards = json.loads(self.rfile.read(length)).get("cards")
@@ -967,7 +967,6 @@ def main():
                 raise
             time.sleep(4)
     with server:
-        THUMBS.prune()
         threading.Thread(target=dashboard_music.load, daemon=True).start()
         if env("ROKU_LAUNCH_ON_WAKE") == "1":
             threading.Thread(target=watch_power, args=(tv,), daemon=True).start()

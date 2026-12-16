@@ -30,7 +30,7 @@ import sys
 import time
 from urllib.error import HTTPError
 from urllib.parse import quote
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from local_env import ROOT, load_env, set_values  # noqa: E402
@@ -70,6 +70,13 @@ def _signer(secret: str):
     return ed25519.Ed25519PrivateKey.from_private_bytes(raw[:32])
 
 
+class _NoRedirect(HTTPRedirectHandler):
+    """A signed request goes to Polymarket or nowhere: a redirect would carry the key ID and signature along."""
+
+    def redirect_request(self, *_args):
+        return None
+
+
 def signed_get(session: dict, path: str):
     """GET an authenticated endpoint. Signs timestamp + method + path, as the docs describe."""
     key = _signer(session["secretKey"])
@@ -82,7 +89,7 @@ def signed_get(session: dict, path: str):
         "Accept": "application/json",
         "User-Agent": "CleanYourRoku/1.2",
     })
-    with urlopen(request, timeout=10) as reply:
+    with build_opener(_NoRedirect()).open(request, timeout=10) as reply:
         body = reply.read(MAX_BODY + 1)
     if len(body) > MAX_BODY:
         raise ValueError("Reply too large")

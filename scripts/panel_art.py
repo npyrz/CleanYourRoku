@@ -7,15 +7,16 @@ from __future__ import annotations
 
 import hashlib
 import html
+from http.client import HTTPConnection, HTTPSConnection
 import io
 import ipaddress
 from pathlib import Path
 import re
-import socket
 import threading
 import time
-from urllib.parse import urljoin, urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.parse import urljoin
+from urllib.request import (HTTPDefaultErrorHandler, HTTPErrorProcessor, HTTPHandler, HTTPRedirectHandler,
+                            HTTPSHandler, OpenerDirector, Request, UnknownHandler)
 
 from PIL import Image, ImageDraw, ImageOps
 
@@ -112,29 +113,44 @@ def ring(percent):
 
 # ----- News thumbnails -----
 
-def _public(url):
-    """True for http(s) addresses on the public internet, so a feed can't point the relay at your own network."""
-    parts = urlsplit(url)
-    if parts.scheme not in ("http", "https") or not parts.hostname:
-        return False
-    try:
-        infos = socket.getaddrinfo(parts.hostname, parts.port or 443, proto=socket.IPPROTO_TCP)
-        return bool(infos) and all(ipaddress.ip_address(info[4][0]).is_global for info in infos)
-    except (OSError, ValueError):
-        return False
+class _Public:
+    """Refuses to send a request to your own network, so a story's link can't point the relay at it.
+
+    This looks at the address actually connected to. Looking the name up first isn't enough: the
+    answer can change between the check and the connection."""
+
+    def connect(self):
+        super().connect()
+        if not ipaddress.ip_address(self.sock.getpeername()[0]).is_global:
+            self.close()
+            raise ValueError("not a public address")
 
 
-class _PublicRedirects(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if not _public(newurl):
-            return None
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+class _PublicHTTP(_Public, HTTPConnection):
+    pass
+
+
+class _PublicHTTPS(_Public, HTTPSConnection):
+    pass
+
+
+class _Http(HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(_PublicHTTP, req)
+
+
+class _Https(HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_PublicHTTPS, req)
+
+
+_web = OpenerDirector()   # http and https only: no file:// or ftp:// links, and no proxy
+for _handler in (_Http(), _Https(), HTTPRedirectHandler(), HTTPErrorProcessor(), HTTPDefaultErrorHandler(), UnknownHandler()):
+    _web.add_handler(_handler)
 
 
 def _fetch(url, limit, partial=False):
-    if not _public(url):
-        raise ValueError("not a public address")
-    with build_opener(_PublicRedirects()).open(Request(url, headers={"User-Agent": USER_AGENT}), timeout=10) as reply:
+    with _web.open(Request(url, headers={"User-Agent": USER_AGENT}), timeout=10) as reply:
         data = reply.read(limit + 1)
     if len(data) > limit and not partial:
         raise ValueError("too large")
@@ -153,6 +169,24 @@ def page_image(url):
             if found:
                 return urljoin(url, html.unescape(found.group(1)))
     return None
+
+
+def picture(link, image=None):
+    """The picture named in the feed, or the article's own when the feed has none or its address is broken."""
+    problem = ValueError("no picture")
+    for find in (lambda: image, lambda: link and page_image(link)):
+        try:
+            source = find()
+            if not source:
+                continue
+            # Only web formats: Pillow hands some others, such as EPS, to outside programs.
+            img = Image.open(io.BytesIO(_fetch(source, 12_000_000)), formats=("JPEG", "PNG", "WEBP", "GIF"))
+            if img.width * img.height > 60_000_000 or min(img.size) < 120:
+                raise ValueError("unusable size")
+            return img.convert("RGB")
+        except Exception as error:
+            problem = error
+    raise problem
 
 
 class Thumbs:
@@ -183,13 +217,7 @@ class Thumbs:
     def _get(self, key, path, link, image):
         try:
             with self.slots:
-                source = image or page_image(link)
-                if not source:
-                    raise ValueError("no picture")
-                img = Image.open(io.BytesIO(_fetch(source, 12_000_000)))
-                if img.width * img.height > 60_000_000 or min(img.size) < 120:
-                    raise ValueError("unusable size")
-                img = ImageOps.fit(img.convert("RGB"), HERO_SIZE, Image.LANCZOS, centering=(0.5, 0.35))
+                img = ImageOps.fit(picture(link, image), HERO_SIZE, Image.LANCZOS, centering=(0.5, 0.35))
                 mask = Image.new("L", (HERO_SIZE[0] * 2, HERO_SIZE[1] * 2), 0)
                 ImageDraw.Draw(mask).rounded_rectangle([0, 0, mask.width - 1, mask.height - 1], radius=64, fill=255)
                 img.putalpha(mask.resize(HERO_SIZE, Image.LANCZOS))
