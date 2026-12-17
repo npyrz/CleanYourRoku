@@ -13,6 +13,7 @@
 - [Favorite apps and local weather](#apps-and-location), [dashboard music](#dashboard-music) and [automatic launch on wake](docs/live-panel.md#open-cleanyourroku-when-the-tv-turns-on)
 - **A moving Chicago skyline** behind Home that follows the real weather and time of day
 - **A full-screen dashboard** for when nothing is playing: stocks, crypto, live scores, market, AI, tech and sports news, weather, Polymarket, and how much of your Claude and Codex plans is left
+- **Your own to-dos and AI agents** on the dashboard, [if you want them](docs/dashboard-feed.md), from any web address that sends a little JSON
 - **A frosted-glass look** for Home, the dashboard and Settings, with an optional news ticker
 - **A small relay** that runs on any always-on computer at home and feeds the TV. Your keys stay on that computer in a git-ignored `.env`; the TV only gets the relay's address and a token for it
 
@@ -107,6 +108,7 @@ Why show the whole arc: the early versions were rough, and that's on purpose. Bu
 | [docs/roku-privacy-settings.md](docs/roku-privacy-settings.md) | **Step 0.** Every privacy and tracking setting worth changing, and what each one does. | No |
 | [docs/roku-setup.md](docs/roku-setup.md) | The full install guide, plus publishing as a private beta. | A little |
 | [docs/live-panel.md](docs/live-panel.md) | **This fork:** the dashboard, the news ticker, the moving skyline and the relay that feeds them. | A little |
+| [docs/dashboard-feed.md](docs/dashboard-feed.md) | **This fork:** showing your own to-dos and AI agents on the dashboard, and the JSON to send. | A little |
 | [docs/my-channel.md](docs/my-channel.md) | Making My Channel yours from one settings file. | A little |
 | [docs/jellyfin.md](docs/jellyfin.md) | Streaming your own videos and music, with your API key kept out of Git. | A little |
 | [docs/vizio.md](docs/vizio.md) | Notes for Vizio TVs. | No |
@@ -140,7 +142,7 @@ Skip this section to keep the [original 21 apps in order](source/home.json) and 
 - **Location**. Use your city's approximate center and IANA time zone. The TV sends the coordinates to Open-Meteo for weather and daylight. Set the Roku clock to the same zone for hourly forecasts. The skyline footage still depicts Chicago. Location is manual so no IP lookup is needed.
 - **Relay**. Copy the same file to the relay root and restart it for local news and time. Chicago uses Block Club Chicago. Other cities use a Google News city search. Set `"localFeed"` to an HTTPS RSS URL to choose a source instead. Set `"teams": ["SEA", "UW"]` to prioritize ESPN abbreviations. Outside Chicago there are no preset teams. An existing `PANEL_TIMEZONE` overrides the configured zone.
 
-Run Step 3 for new logos, then Steps 4 and 5 after any change to apps or weather. To reset, remove the local file from both computers, rebuild, reinstall and restart the relay. Git ignores both local configs. Keep your built zip private because it contains the selected city, coordinates, apps and relay connection.
+Run Step 3 for new logos, then Steps 4 and 5 after any change to apps or weather. To reset, remove the local file from both computers, rebuild, reinstall and restart the relay. Git ignores both local configs. Keep your built zip private because it contains the selected city, coordinates, apps, relay connection and any dashboard feed you set.
 
 ## Dashboard music
 

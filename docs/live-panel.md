@@ -21,7 +21,7 @@
 - Weather in your configured city: now, today's high and low, and the next few hours
 - AI usage: how much of your Claude and Codex plans is left (5 hours and week), plus tokens and cost for Claude Code, Codex and others
 - Live scores and upcoming games, configured teams first
-- Two news cards that rotate market, AI, tech, sports, local, world and Hacker News stories, with pictures
+- Two news cards that rotate market, AI, tech, sports, local, world and Hacker News stories, with pictures, or [your own to-dos and AI agents](dashboard-feed.md) if you set that up
 - Stocks with the day's chart, taking turns with crypto and the Fear & Greed index
 - Polymarket: your open bets, taking turns with live NFL, NBA, NHL and crypto odds
 - Small lights in the header for Claude, OpenAI and GitHub outages
@@ -121,10 +121,11 @@ Every secret and local address comes from environment variables. Copy `.env.exam
 | `AI_USAGE` | Set to `push` when another PC sends the AI numbers (below) |
 | `PANEL_TIMEZONE` | Time zone for times and "today". Overrides the configured location. Default `America/Chicago` |
 | `LIVE_PANEL_TOKEN` | 48 random hex characters; the Roku must send it to get any data |
+| `DASHBOARD_FEED_URL`, `DASHBOARD_FEED_KEY` | Optional. [Your own feed](dashboard-feed.md) for the two news cards. Only needed where you build the app |
 | `POLYMARKET_KEY_ID`, `POLYMARKET_SECRET_KEY` | Polymarket US key (written by `scripts/polymarket_us.py`) |
 | `POLYMARKET_WALLET` | A polymarket.com wallet address, if you use that site instead |
 
-**Before you post a photo of your own TV:** the dashboard shows your bets, your balance and what you spend on AI. The built zip also holds the relay's address and token. Keep both to yourself. If a key ever does get out, replace it: revoke a Polymarket key at polymarket.us/developer, or put a new `LIVE_PANEL_TOKEN` in every `.env`, restart the relay and install a new zip.
+**Before you post a photo of your own TV:** the dashboard shows your bets, your balance and what you spend on AI. The built zip also holds the relay's address and token, and those of your own feed if you set one. Keep both to yourself. If a key ever does get out, replace it: revoke a Polymarket key at polymarket.us/developer, or put a new `LIVE_PANEL_TOKEN` in every `.env`, restart the relay and install a new zip.
 
 ### Preferences
 
@@ -142,7 +143,7 @@ Non-secret preferences go in `build/live-panel.local.json` (git-ignored too). Th
 
 `stocks` takes up to 12 symbols; the dashboard card shows the first 8. `scores` picks the leagues: `nfl`, `nba`, `nhl`, `mlb`, `cbb` (men's college basketball) and `cfb` (college football). College games only show when a selected team plays. `polymarket` takes Polymarket category slugs (for example `nfl`, `nba`, `nhl`, `mlb`, `cfb`, `crypto`, `bitcoin`). `polymarketWallet` (or `POLYMARKET_WALLET` in `.env`) is the address in your polymarket.com profile menu. The relay only reads public position data for it: no keys, no trading. Leave it out and the card shows only live odds. On polymarket.us instead? See [Connect Polymarket US](#connect-polymarket-us).
 
-Build the app with `python3 scripts/build_zip.py`. It copies the relay's address and token from `.env` into the zip only, so keep the zip local too.
+Build the app with `python3 scripts/build_zip.py`. It copies the relay's address and token, and [your own feed's](dashboard-feed.md), from `.env` into the zip only, so keep the zip local too.
 
 ### Where the Claude and Codex rings come from
 
@@ -158,7 +159,7 @@ python3 scripts/ai_usage.py --push http://<RELAY_IP>:8769
 
 It runs until you stop it, so start it at sign-in with Task Scheduler. It uses the same `LIVE_PANEL_TOKEN` from that PC's `.env`, and the relay only accepts it from its own computer or your Tailscale network, so use the relay's Tailscale address. Set `AI_USAGE=push` in the relay's `.env` so it never counts its own logs. `python3 scripts/ai_usage.py` on its own prints the numbers, which is a quick check. Older Codex sessions are compressed; reading them needs Python 3.14, or `pip install zstandard` on older versions.
 
-**Adding a card later** (tasks, to-dos): add a fetcher in `scripts/live_panel.py`, then give the card a box in `dbLayout()`, its content in `dbPlan()` and a drawer in `dbDraw()`, all in `components/Dashboard.xml`. Add the same box to `DASH_GLASS` in `scripts/make_skyline.py`, or it won't have frosted glass behind it.
+**Adding a card later:** for to-dos and agents, use [your own feed](dashboard-feed.md), which needs no code. For anything else, add a fetcher in `scripts/live_panel.py`, then give the card a box in `dbLayout()`, its content in `dbPlan()` and a drawer in `dbDraw()`, all in `components/Dashboard.xml`. Add the same box to `DASH_GLASS` in `scripts/make_skyline.py`, or it won't have frosted glass behind it.
 
 ## Connect Polymarket US
 

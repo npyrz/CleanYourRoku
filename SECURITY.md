@@ -11,7 +11,7 @@ Do **not** commit any of these to this repo or include them in issues, pull requ
 - **Roku developer passwords**, the password you set when turning on developer mode
 - **Signing keys**, the key Roku generates when you package an app for publishing
 - **The dashboard's `.env`**: the relay token and your Polymarket key, which can place trades
-- **A built zip**, which holds the relay's address and token
+- **A built zip**, which holds the relay's address and token, and your dashboard feed's address and key if you set one
 - **Your `config.local.json` and `music.local.json`**, which hold your city, apps and playlist
 - **Photos of your own dashboard**, which show your bets, balance and AI spending
 

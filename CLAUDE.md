@@ -35,7 +35,7 @@ For Vizio, follow [docs/vizio.md](docs/vizio.md). Pairing shows a PIN on their T
 ## Security rules (non-negotiable)
 
 - **Never commit secrets:** API keys, Vizio auth tokens, Roku developer passwords, `genkey` passwords, signing keys. See [SECURITY.md](SECURITY.md).
-- **Read secrets from environment variables** (`ANTHROPIC_API_KEY`, `VIZIO_IP`, `VIZIO_AUTH`, `ROKU_IP`, `JELLYFIN_IP`, `JELLYFIN_API_KEY`, `JELLYFIN_MUSIC_LIBRARY_ID`, `JELLYFIN_USER_ID`, `LIVE_PANEL_TOKEN`, `POLYMARKET_KEY_ID`, `POLYMARKET_SECRET_KEY`), never hardcode them in scripts.
+- **Read secrets from environment variables** (`ANTHROPIC_API_KEY`, `VIZIO_IP`, `VIZIO_AUTH`, `ROKU_IP`, `JELLYFIN_IP`, `JELLYFIN_API_KEY`, `JELLYFIN_MUSIC_LIBRARY_ID`, `JELLYFIN_USER_ID`, `LIVE_PANEL_TOKEN`, `DASHBOARD_FEED_KEY`, `POLYMARKET_KEY_ID`, `POLYMARKET_SECRET_KEY`), never hardcode them in scripts.
 - **Use placeholders in docs:** `<ROKU_IP>`, `<TV_IP>`, `<YOUR_AUTH_TOKEN>`. Never a real IP or token. `mychannel.json` keeps `YOUR_JELLYFIN_IP` and `YOUR_JELLYFIN_API_KEY`, and `source/jellyfin.json` also keeps `YOUR_MUSIC_LIBRARY_ID` and `YOUR_JELLYFIN_USER_ID`; real values only go into the build, as [docs/jellyfin.md](docs/jellyfin.md) explains.
 - **Don't commit** `*.zip`, `*.pkg`, `.env`, or pulled app logos (`images/app_*.png` other than `app_uxd.png` and `app_family.png`). `.gitignore` covers these; don't override it.
 - **Before every commit,** check the staged diff for anything that looks like a key, token, password or real local IP address.
@@ -49,7 +49,7 @@ For Vizio, follow [docs/vizio.md](docs/vizio.md). Pairing shows a PIN on their T
 README.md                 Overview, before/after, quick start
 ABOUT.md                  Who built this and why
 CREDITS.md                Inspiration (Gathin23/cleanyourtv), tools, contributors
-docs/                     Guides: privacy settings, Roku setup, dashboard and relay, My Channel, Jellyfin, Vizio, ad muter, FAQ, research
+docs/                     Guides: privacy settings, Roku setup, dashboard and relay, your own dashboard feed, My Channel, Jellyfin, Vizio, ad muter, FAQ, research
 docs/media/               Showcase clip and stills (made-up sample data only; not packed into the zip)
 manifest                  App metadata (title, version, icons)
 config.example.json       Template for config.local.json: favourite apps, hidden apps, city (the real file is git-ignored)
@@ -64,6 +64,7 @@ components/Launcher.xml   Task that opens the selected app (roAppManager.LaunchA
 components/AppTile.xml    One grid tile (the app's logo, focus ring and shadow)
 components/LivePanel.*    Home ticker (rotating feed card) and the Settings screen
 components/Dashboard.xml  Full-screen dashboard of every feed, on frosted-glass cards
+components/DashboardFeed.brs, DashboardFeedTask.xml  Fetch and check the optional feed of your own for the two news cards (docs/dashboard-feed.md); never through the relay
 components/Theme.brs      Shared fonts, colours, "5m ago" times and weather icons
 components/WeatherTask.xml, LivePanelTask.xml  Fetch the configured city's weather and the relay's feeds
 fonts/                    Inter (SIL Open Font License), trimmed by scripts/make_fonts.py
@@ -75,7 +76,7 @@ make_stills.py            Makes My Channel photos from Jellyfin videos
 scripts/pull_logos.py     Lists installed apps and pulls their icons via Roku ECP (port 8060)
 scripts/make_qr.py        Makes QR code images for My Channel's Share Links (needs: pip3 install segno)
 scripts/rokuremote.py     Phone remote (work in progress; only the CleanYourRoku button works so far)
-scripts/build_zip.py      Builds build/cleanyourroku.zip (rounds and shrinks logos, injects the relay address)
+scripts/build_zip.py      Builds build/cleanyourroku.zip (rounds and shrinks logos, injects the relay address and the optional dashboard feed)
 scripts/live_panel.py     Home relay: dashboard feeds, pictures and skyline video for the Roku (docs/live-panel.md)
 scripts/panel_art.py      Draws the relay's stock charts, allowance rings and news pictures; only fetches pictures from public addresses
 scripts/dashboard_music.py  Prepares music.local.json playlists, shuffles them and switches them by local time
