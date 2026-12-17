@@ -9,7 +9,8 @@
 
   If the build was given a dashboard feed (docs/dashboard-feed.md), the two news cards show its
   to-dos and agents instead, for as long as it answers. The relay has no part in that.
-  The same feed can also say which widget goes in which box; the last arrangement is kept on the TV.
+  The same feed can also fill a card each for Claude Duet and Dot, and say which widget goes in
+  which box; the last arrangement is kept on the TV.
 
   The card boxes in dbLayout() are also baked into the video as frosted glass. If you move
   one, change DASH_GLASS in scripts/make_skyline.py and build the videos again.
@@ -193,13 +194,12 @@ sub dbFeedReceive()
     task = m.feedTask
     m.feedTask = invalid
     if task = invalid or m.top.active <> true then return
-    had = (m.feedData <> invalid)
+    had = (dbFed("todos") <> invalid)
     moved = []
     snapshot = task.result.snapshot
     if snapshot <> invalid then
         m.feedMisses = 0
-        m.feedData = invalid        ' a reply can be just the arrangement, with the two cards off
-        if snapshot.todos <> invalid then m.feedData = snapshot
+        m.feedData = snapshot
         layout = snapshot.layout
         if layout = invalid then layout = dfUsualLayout()
         moved = dbArrange(layout)
@@ -217,11 +217,20 @@ sub dbFeedReceive()
     for each key in moved
         dbDraw(key, true)
     end for
-    swapped = (had <> (m.feedData <> invalid))
+    swapped = (had <> (dbFed("todos") <> invalid))
     for each key in m.cards
-        if m.cards[key].widget = "today" or m.cards[key].widget = "agents" then dbDraw(key, swapped)
+        for each widget in ["today", "agents", "duet", "dot"]
+            if m.cards[key].widget = widget then dbDraw(key, swapped)
+        end for
     end for
 end sub
+
+' One part of your feed's last good reply, or invalid. The reply can be without the to-dos and
+' agents, when neither has a box.
+function dbFed(part as String) as Dynamic
+    if m.feedData = invalid then return invalid
+    return m.feedData[part]
+end function
 
 sub dbTurn(widget as String)
     for each key in m.cards
@@ -444,6 +453,8 @@ sub dbDraw(key as String, turned as Boolean)
         else
             drawOdds(layer, c, plan)
         end if
+    else if c.widget = "duet" or c.widget = "dot" then
+        drawSent(layer, c, plan.sent)
     else if plan.todos <> invalid then
         drawTodos(layer, c, plan.todos)
     else if plan.agents <> invalid then
@@ -486,7 +497,8 @@ function dbPlan(widget as String, c as Object) as Object
         if c.short then per = 2
         return dbSlice(dbCards("scores"), c.page, per)
     end if
-    if m.feedData <> invalid then
+    if widget = "duet" or widget = "dot" then return { sent: dbFed(widget) }
+    if dbFed("todos") <> invalid then
         if widget = "today" then return { todos: m.feedData.todos }
         if widget = "agents" then return { agents: m.feedData.agents }
     end if
@@ -898,7 +910,6 @@ sub dbGame(g as Object, game as Object, x as Integer, y as Integer, w as Integer
 end sub
 
 sub drawTodos(g as Object, c as Object, d as Object)
-    wide = c.w - 56
     dbText(g, "Today", 28, 18, 150, "bold", 26, m.C.cyan)
     dbText(g, d.open.ToStr() + " open  ·  " + d.done.ToStr() + " done", 180, 24, c.w - 208, "medium", 18, m.C.soft, "right")
     if d.items.Count() = 0 then
@@ -907,20 +918,62 @@ sub drawTodos(g as Object, c as Object, d as Object)
         dbMiddle(g, c, msg)
         return
     end if
-    x = 28
+    rows = []
+    for each item in d.items
+        rows.Push({ text: item, note: "", colour: m.C.cyan })
+    end for
     bottom = c.h - 48       ' leaves a line for "+ 3 more"
-    if c.wide then
-        wide = (wide - 36) / 2      ' two columns
-        bottom = c.h - 12
+    if c.wide then bottom = c.h - 12
+    list = dbList(g, c, rows, bottom)
+    ' In two columns the count at the top has to do.
+    if d.open > list.shown and not c.wide then dbText(g, "+ " + (d.open - list.shown).ToStr() + " more", 54, list.y + 12, c.w - 82, "medium", 18, m.C.faint)
+end sub
+
+' What Claude Duet or Dot sent you: what waits for you first, as your feed lists it.
+sub drawSent(g as Object, c as Object, d as Dynamic)
+    title = "Claude Duet"
+    colour = "0xE28560FF"       ' the same two colours as their makers have in AI usage
+    if c.widget = "dot" then
+        title = "Dot"
+        colour = "0x64D2FFFF"
     end if
+    dbText(g, title, 28, 18, 220, "bold", 26, colour)
+    if d = invalid then
+        dbMiddle(g, c, "Nothing from your feed")
+        return
+    end if
+    tint = m.C.soft
+    if d.waiting > 0 then tint = m.C.orange
+    dbText(g, d.waiting.ToStr() + " waiting", 250, 24, c.w - 278, "medium", 18, tint, "right")
+    if d.items.Count() = 0 then
+        dbMiddle(g, c, "Nothing right now")
+        return
+    end if
+    rows = []
+    for each item in d.items
+        colour = m.C.cyan
+        if item.waiting then colour = m.C.orange
+        rows.Push({ text: item.text, note: item.note, colour: colour })
+    end for
+    dbList(g, c, rows, c.h - 12)
+end sub
+
+' Lines with a dot in front, and a small note below if there is one. Draws as many as fit above
+' `bottom`, and returns how many that was and where the next would go.
+function dbList(g as Object, c as Object, rows as Object, bottom as Integer) as Object
+    wide = c.w - 56
+    if c.wide then wide = (wide - 36) / 2       ' two columns
+    x = 28
     y = 62
     shown = 0
-    for each item in d.items
-        t = dbText(g, item, x + 26, y + 16, wide - 26, "medium", 23, m.C.text)
+    for each row in rows
+        t = dbText(g, row.text, x + 26, y + 16, wide - 26, "medium", 23, m.C.text)
         t.wrap = true
         t.maxLines = 2
         t.lineSpacing = 1
-        th = t.boundingRect().height
+        words = t.boundingRect().height
+        th = words
+        if row.note <> "" then th = words + 25
         if y + th + 32 > bottom and c.wide and x = 28 then
             x = x + wide + 36
             y = 62
@@ -931,13 +984,13 @@ sub drawTodos(g as Object, c as Object, d as Object)
             exit for
         end if
         dbLine(g, x, y, wide, 1)
-        dbPic(g, "pkg:/images/ui/dot.png", x + 2, y + 26, 10, 10, m.C.cyan)
+        dbPic(g, "pkg:/images/ui/dot.png", x + 2, y + 26, 10, 10, row.colour)
+        if row.note <> "" then dbText(g, row.note, x + 26, y + 16 + words + 3, wide - 26, "medium", 17, m.C.faint)
         y = y + th + 32
         shown = shown + 1
     end for
-    ' In two columns the count at the top has to do.
-    if d.open > shown and not c.wide then dbText(g, "+ " + (d.open - shown).ToStr() + " more", 54, y + 12, wide - 26, "medium", 18, m.C.faint)
-end sub
+    return { shown: shown, y: y }
+end function
 
 sub drawAgents(g as Object, c as Object, d as Object)
     wide = c.w - 56
