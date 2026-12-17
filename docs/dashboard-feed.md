@@ -29,7 +29,7 @@ Anything that can answer a web request with a little JSON will do: a to-do app, 
 3. Run `python3 scripts/build_zip.py` and [install the new zip](../README.md#step-5-delete-upload-install). Keep the zip to yourself: it holds the address and the key.
 4. Open the dashboard. The two cards switch over within a few seconds.
 
-To go back to news, remove both lines, build and install again. The address is fixed at build time, so a new address or key also needs a new zip.
+To go back to news for good, remove both lines, build and install again. The address is fixed at build time, so a new address or key also needs a new zip.
 
 **Which address to use:**
 
@@ -67,6 +67,8 @@ The TV sends `GET` to your address, with `Accept: application/json` and, if you 
 
 The TV asks every 20 seconds while the dashboard is open, and not at all otherwise. After one bad reply it keeps the cards and tries again 5 seconds later. After two in a row it goes back to the news, within about 40 seconds, and it keeps trying. A bad reply is a timeout, any status but 200, or anything that doesn't match the description above.
 
+**Want an on/off switch?** Put it in the app behind your feed. While it's off, answer with an error such as 503, and the TV shows the news instead. Turn it back on and the cards return. Either way takes about half a minute, with nothing to rebuild or install.
+
 **Only seeing news?** Try the `curl` command above from another device on the same network. `401` means the key is wrong, or the feed only answers the TV's own address. If the reply looks right there, compare each field with the table: one missing or misspelled field turns down the whole reply.
 
-**What's been tested:** the cards and every fallback above, in a Roku simulator with made-up data over `http`. It hasn't run on a real TV yet, and the simulator can't show how a real Roku handles `https`.
+**What's been tested:** the cards on one onn. Roku TV (Roku OS 16), with a feed over `http` on the home network. Every fallback above was tried in a Roku simulator with made-up data, not on the TV. `https` hasn't been tried on a real Roku.
