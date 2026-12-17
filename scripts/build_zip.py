@@ -7,8 +7,9 @@ Packs only the app, with `manifest` at the top level. Leaves out the guide
 screenshots. Rounds the corners of the pulled app logos so they match the
 launcher's rounded tiles. If build/live-panel.local.json exists, its relay
 address (from .env, or the older build/live-panel.local.json) goes into the
-zip's source/live-panel.json; the tracked copy keeps an empty endpoint so no
-address or token is ever committed.
+zip's source/live-panel.json, and so does your own dashboard feed
+(DASHBOARD_FEED_URL and DASHBOARD_FEED_KEY) if you set one. The tracked copy
+keeps an empty endpoint so no address, token or key is ever committed.
 
 Needs Pillow (pip3 install pillow).
 """
@@ -16,8 +17,11 @@ from __future__ import annotations
 
 import fnmatch
 import io
+import ipaddress
 import json
 from pathlib import Path
+import re
+from urllib.parse import urlsplit
 import zipfile
 
 from PIL import Image, ImageDraw
@@ -57,6 +61,35 @@ def rounded_logo(path: Path) -> bytes:
     return png(img)
 
 
+def dashboard_feed() -> dict | None:
+    """Your own feed for the two news cards (docs/dashboard-feed.md), or None. Errors never repeat the address or key."""
+    url, key = env("DASHBOARD_FEED_URL"), env("DASHBOARD_FEED_KEY", "")
+    if not url:
+        if key:
+            raise ValueError("DASHBOARD_FEED_KEY needs a DASHBOARD_FEED_URL")
+        return None
+    plain = re.compile(r"[\x21-\x7e]+")   # what fits in a web address or a header: no spaces, line breaks or accents
+    try:
+        parts = urlsplit(url)
+        valid = (plain.fullmatch(url) and parts.scheme in ("http", "https") and parts.hostname
+                 and parts.port != 0 and "@" not in parts.netloc and "#" not in url)
+    except ValueError:
+        valid = False
+    if not valid:
+        raise ValueError("DASHBOARD_FEED_URL must look like https://example.com/dashboard or "
+                         "http://<address>:<port>/dashboard. The key goes in DASHBOARD_FEED_KEY")
+    if key and not plain.fullmatch(key):
+        raise ValueError("DASHBOARD_FEED_KEY can't contain spaces or line breaks. Leave out the word Bearer")
+    if key and parts.scheme == "http":
+        try:
+            public = ipaddress.ip_address(parts.hostname).is_global
+        except ValueError:
+            public = False   # a name, such as one your router gives out
+        if public:
+            raise ValueError("Use https in DASHBOARD_FEED_URL: over http, anyone on the way can read the key")
+    return {"url": url, "key": key}
+
+
 def live_panel_config() -> bytes:
     """The relay address goes only into the zip: from .env (LIVE_PANEL_HOST, _PORT, _TOKEN), else the old JSON."""
     load_env()
@@ -66,7 +99,11 @@ def live_panel_config() -> bytes:
     token = env("LIVE_PANEL_TOKEN", cfg.get("token"))
     port = env("LIVE_PANEL_PORT", cfg.get("port", 8769))
     endpoint = f"http://{host}:{port}/panel/{token}" if host and token else ""
-    return json.dumps({"endpoint": endpoint}).encode()
+    config = {"endpoint": endpoint}
+    feed = dashboard_feed()
+    if feed:
+        config["feed"] = feed
+    return json.dumps(config).encode()
 
 
 def files():
@@ -81,6 +118,7 @@ def files():
 def main():
     OUT.parent.mkdir(exist_ok=True)
     config = json.dumps(home(), ensure_ascii=False).encode()
+    panel = live_panel_config()   # before the zip is opened, so a wrong setting leaves the last good zip alone
     count = 0
     with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as z:
         for path in files():
@@ -90,7 +128,7 @@ def main():
             if name == "source/home.json":
                 data = config
             elif name == "source/live-panel.json":
-                data = live_panel_config()
+                data = panel
             elif fnmatch.fnmatch(name, "images/app_*.png") and name not in ("images/app_uxd.png", "images/app_family.png"):
                 data = rounded_logo(path)
             elif name in SHRINK:
