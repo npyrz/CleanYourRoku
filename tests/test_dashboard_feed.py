@@ -38,7 +38,7 @@ class DashboardFeedTests(unittest.TestCase):
         self.assertEqual(json.loads((ROOT / "source/live-panel.json").read_text()), {"endpoint": ""})
 
     def test_http_and_https_with_or_without_a_key(self):
-        for url in (URL, "http://192.168.1.50:8770/dashboard", "http://mybox.local:8770/dashboard?list=today", "https://[2001:db8::1]/d"):
+        for url in (URL, "http://192.0.2.50:8770/dashboard", "http://mybox.local:8770/dashboard?list=today", "https://[2001:db8::1]/d"):
             for key in ("", "example-key_1.2~3+/="):
                 got = json.loads(self.config(**RELAY, DASHBOARD_FEED_URL=url, DASHBOARD_FEED_KEY=key))
                 self.assertEqual(got["feed"], {"url": url, "key": key})

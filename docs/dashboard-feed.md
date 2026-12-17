@@ -67,6 +67,6 @@ The TV sends `GET` to your address, with `Accept: application/json` and, if you 
 
 The TV asks every 20 seconds while the dashboard is open, and not at all otherwise. After one bad reply it keeps the cards and tries again 5 seconds later. After two in a row it goes back to the news, within about 40 seconds, and it keeps trying. A bad reply is a timeout, any status but 200, or anything that doesn't match the description above.
 
-**Only seeing news?** Try the `curl` command above from another device on the same network. `401` means the key is wrong. If it looks right there, compare each field with the table: one missing or misspelled field turns down the whole reply.
+**Only seeing news?** Try the `curl` command above from another device on the same network. `401` means the key is wrong, or the feed only answers the TV's own address. If the reply looks right there, compare each field with the table: one missing or misspelled field turns down the whole reply.
 
 **What's been tested:** the cards and every fallback above, in a Roku simulator with made-up data over `http`. It hasn't run on a real TV yet, and the simulator can't show how a real Roku handles `https`.
