@@ -13,7 +13,7 @@
 - [Favorite apps and local weather](#apps-and-location), [dashboard music](#dashboard-music) and [automatic launch on wake](docs/live-panel.md#open-cleanyourroku-when-the-tv-turns-on)
 - **A moving Chicago skyline** behind Home that follows the real weather and time of day
 - **A full-screen dashboard** for when nothing is playing: stocks, crypto, live scores, market, AI, tech and sports news, weather, Polymarket, and how much of your Claude and Codex plans is left
-- **Your own to-dos and AI agents** on the dashboard, [if you want them](docs/dashboard-feed.md), from any web address that sends a little JSON
+- **Your own to-dos and AI agents** on the dashboard, and what Claude Duet and ChatGPT's Dot sent you, [if you want them](docs/dashboard-feed.md), from any web address that sends a little JSON. [Apollo](https://github.com/npyrz/Apollo) is one app that does
 - **A frosted-glass look** for Home, the dashboard and Settings, with an optional news ticker
 - **A small relay** that runs on any always-on computer at home and feeds the TV. Your keys stay on that computer in a git-ignored `.env`; the TV only gets the relay's address and a token for it
 
@@ -108,7 +108,7 @@ Why show the whole arc: the early versions were rough, and that's on purpose. Bu
 | [docs/roku-privacy-settings.md](docs/roku-privacy-settings.md) | **Step 0.** Every privacy and tracking setting worth changing, and what each one does. | No |
 | [docs/roku-setup.md](docs/roku-setup.md) | The full install guide, plus publishing as a private beta. | A little |
 | [docs/live-panel.md](docs/live-panel.md) | **This fork:** the dashboard, the news ticker, the moving skyline and the relay that feeds them. | A little |
-| [docs/dashboard-feed.md](docs/dashboard-feed.md) | **This fork:** showing your own to-dos and AI agents on the dashboard, and the JSON to send. | A little |
+| [docs/dashboard-feed.md](docs/dashboard-feed.md) | **This fork:** showing your own to-dos, AI agents and assistants on the dashboard, choosing what goes where, and the JSON to send. | A little |
 | [docs/my-channel.md](docs/my-channel.md) | Making My Channel yours from one settings file. | A little |
 | [docs/jellyfin.md](docs/jellyfin.md) | Streaming your own videos and music, with your API key kept out of Git. | A little |
 | [docs/vizio.md](docs/vizio.md) | Notes for Vizio TVs. | No |

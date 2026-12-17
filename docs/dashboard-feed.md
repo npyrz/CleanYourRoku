@@ -1,5 +1,9 @@
 # Your own dashboard feed
 
+![The dashboard with weather, AI usage, today's to-dos, a card each for Claude Duet and Dot, stocks and agents](media/dashboard-feed.jpg)
+
+*Sample data, drawn by the app in a Roku simulator. This feed moved some of the cards and left out scores and bets.*
+
 Optional. Point the dashboard at a web address of your own, and its two news cards become:
 
 - **Today:** how many to-dos are open and done, and the first few open ones
