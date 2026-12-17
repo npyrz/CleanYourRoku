@@ -9,6 +9,7 @@
 
   If the build was given a dashboard feed (docs/dashboard-feed.md), the two news cards show its
   to-dos and agents instead, for as long as it answers. The relay has no part in that.
+  The same feed can also say which widget goes in which box; the last arrangement is kept on the TV.
 
   The card boxes in dbLayout() are also baked into the video as frosted glass. If you move
   one, change DASH_GLASS in scripts/make_skyline.py and build the videos again.
@@ -23,6 +24,7 @@
     <field id="active" type="bool" onChange="dbActive" />
 </interface>
 <script type="text/brightscript" uri="pkg:/components/Theme.brs" />
+<script type="text/brightscript" uri="pkg:/components/DashboardFeed.brs" />
 <script type="text/brightscript"><![CDATA[
 sub init()
     homeConfig = ParseJson(ReadAsciiFile("pkg:/source/home.json"))
@@ -39,7 +41,8 @@ sub init()
     if Type(config) = "roAssociativeArray" then
         if Type(config.feed) = "roAssociativeArray" then m.feed = config.feed
     end if
-    ' Which feeds each news card turns through, in order; the number is the page.
+    ' Which feeds each news card turns through, in order; the number is the page. Your feed's
+    ' to-dos and agents stand in for the same two lists until there is something to show.
     m.leftNews = [["marketnews", 0], ["local", 0], ["marketnews", 1], ["news", 0]]
     m.rightNews = [["tech", 0], ["sports", 0], ["ainews", 0], ["hn", 0], ["tech", 1], ["sports", 1], ["ainews", 1]]
     m.sections = {
@@ -49,9 +52,17 @@ sub init()
         hn: { title: "Hacker News", colour: m.C.orange }
     }
     holder = m.top.findNode("cards")
-    for each p in dbLayout()
+    spots = dbLayout()
+    for i = 0 to spots.Count() - 1
+        p = spots[i]
+        p.key = "spot" + i.ToStr()
+        p.wide = p.w > 600
+        p.short = p.h < 400 and not p.wide
+        p.tall = p.h > 600
+        p.widget = ""
         g = holder.createChild("Group")
         g.translation = [p.x, p.y]
+        g.visible = false       ' until dbArrange() puts something in it
         back = g.createChild("Poster")
         back.uri = "pkg:/images/ui/r36.9.png"
         back.width = p.w
@@ -72,6 +83,14 @@ sub init()
         p.anims = []
         m.cards[p.key] = p
     end for
+    layout = invalid
+    if m.feed <> invalid then
+        saved = CreateObject("roRegistrySection", "cleanyourroku")
+        if saved.Exists("dashLayout") then layout = dfLayout(ParseJson(saved.Read("dashLayout")))
+    end if
+    if layout = invalid then layout = dfUsualLayout()
+    m.layout = ""
+    dbArrange(layout)
     m.clock = m.top.findNode("dbClock")
     m.clock.font = uiFont("display", 84)
     m.day = m.top.findNode("dbDay")
@@ -82,16 +101,39 @@ sub init()
     m.timer.observeField("fire", "dbOnTimer")
 end sub
 
+' The seven boxes, in the order your feed's `layout` lists them.
 function dbLayout() as Object
     return [
-        { key: "weather", x: 56, y: 152, w: 440, h: 344 },
-        { key: "ai", x: 56, y: 520, w: 440, h: 516 },
-        { key: "scores", x: 520, y: 152, w: 880, h: 244 },
-        { key: "left", x: 520, y: 420, w: 428, h: 616 },
-        { key: "right", x: 972, y: 420, w: 428, h: 616 },
-        { key: "stocks", x: 1424, y: 152, w: 440, h: 512 },
-        { key: "bets", x: 1424, y: 688, w: 440, h: 348 }
+        { x: 56, y: 152, w: 440, h: 344 },
+        { x: 56, y: 520, w: 440, h: 516 },
+        { x: 520, y: 152, w: 880, h: 244 },
+        { x: 520, y: 420, w: 428, h: 616 },
+        { x: 972, y: 420, w: 428, h: 616 },
+        { x: 1424, y: 152, w: 440, h: 512 },
+        { x: 1424, y: 688, w: 440, h: 348 }
     ]
+end function
+
+' Puts a widget in each box and returns the boxes that changed. An empty box hides its card, but
+' the glass baked into the video stays.
+function dbArrange(layout as Object) as Object
+    changed = []
+    sign = FormatJson(layout)
+    if sign = m.layout then return changed
+    m.layout = sign
+    for i = 0 to layout.Count() - 1
+        c = m.cards["spot" + i.ToStr()]
+        if c.widget <> layout[i] then
+            c.widget = layout[i]
+            c.sign = ""
+            c.page = 0
+            ' Not the same stories as the to-do or agent card while those are showing news.
+            if c.widget = "news" or c.widget = "tech" then c.page = 3
+            c.group.visible = (c.widget <> "")
+            changed.Push(c.key)
+        end if
+    end for
+    return changed
 end function
 
 sub dbActive()
@@ -131,17 +173,9 @@ sub dbOnTimer()
     if m.feedWait <= 0 then dbFeedFetch()
     m.tick = m.tick + 1
     at = m.tick mod 24
-    if at = 0 then
-        dbTurn("left")
-    else if at = 5 then
-        dbTurn("scores")
-    else if at = 10 then
-        dbTurn("right")
-    else if at = 15 then
-        dbTurn("stocks")
-    else if at = 20 then
-        dbTurn("bets")
-    end if
+    for each turn in [[0, "today"], [5, "scores"], [7, "news"], [10, "agents"], [15, "stocks"], [17, "tech"], [20, "bets"]]
+        if at = turn[0] then dbTurn(turn[1])
+    end for
 end sub
 
 ' Your own feed: asked every 20 seconds while the dashboard is open.
@@ -160,24 +194,42 @@ sub dbFeedReceive()
     m.feedTask = invalid
     if task = invalid or m.top.active <> true then return
     had = (m.feedData <> invalid)
+    moved = []
     snapshot = task.result.snapshot
     if snapshot <> invalid then
-        m.feedData = snapshot
         m.feedMisses = 0
+        m.feedData = invalid        ' a reply can be just the arrangement, with the two cards off
+        if snapshot.todos <> invalid then m.feedData = snapshot
+        layout = snapshot.layout
+        if layout = invalid then layout = dfUsualLayout()
+        moved = dbArrange(layout)
+        if moved.Count() > 0 then
+            section = CreateObject("roRegistrySection", "cleanyourroku")
+            section.Write("dashLayout", m.layout)
+            section.Flush()
+        end if
     else
         ' One missed reply is nothing; after two in a row the news comes back.
         m.feedMisses = m.feedMisses + 1
         if m.feedMisses = 1 then m.feedWait = 5
         if m.feedMisses >= 2 then m.feedData = invalid
     end if
+    for each key in moved
+        dbDraw(key, true)
+    end for
     swapped = (had <> (m.feedData <> invalid))
-    dbDraw("left", swapped)
-    dbDraw("right", swapped)
+    for each key in m.cards
+        if m.cards[key].widget = "today" or m.cards[key].widget = "agents" then dbDraw(key, swapped)
+    end for
 end sub
 
-sub dbTurn(key as String)
-    m.cards[key].page = m.cards[key].page + 1
-    dbDraw(key, true)
+sub dbTurn(widget as String)
+    for each key in m.cards
+        if m.cards[key].widget = widget then
+            m.cards[key].page = m.cards[key].page + 1
+            dbDraw(key, true)
+        end if
+    end for
 end sub
 
 sub dbRefresh()
@@ -357,8 +409,9 @@ end sub
 ' layer goes as soon as it is covered, so a number that did change is never shown twice.
 sub dbDraw(key as String, turned as Boolean)
     c = m.cards[key]
-    plan = dbPlan(key, c)
-    sign = FormatJson(plan)
+    plan = {}
+    if c.widget <> "" then plan = dbPlan(c.widget, c)
+    sign = c.widget + FormatJson(plan)
     if sign = c.sign and c.front <> invalid then return
     c.sign = sign
     for each a in c.anims
@@ -373,32 +426,30 @@ sub dbDraw(key as String, turned as Boolean)
     layer.id = "layer" + m.serial.ToStr()
     layer.opacity = 0
     c.front = layer
-    if key = "weather" then
+    if c.widget = "weather" then
         drawWeather(layer, c, plan)
-    else if key = "ai" then
+    else if c.widget = "ai" then
         drawAi(layer, c, plan)
-    else if key = "scores" then
+    else if c.widget = "scores" then
         drawScores(layer, c, plan)
-    else if key = "left" or key = "right" then
-        if plan.todos <> invalid then
-            drawTodos(layer, c, plan.todos)
-        else if plan.agents <> invalid then
-            drawAgents(layer, c, plan.agents)
-        else
-            drawNews(layer, c, plan)
-        end if
-    else if key = "stocks" then
+    else if c.widget = "stocks" then
         if plan.crypto then
             drawCrypto(layer, c, plan)
         else
             drawStocks(layer, c, plan)
         end if
-    else if key = "bets" then
+    else if c.widget = "bets" then
         if plan.kind = "positions" then
             drawPositions(layer, c, plan)
         else
             drawOdds(layer, c, plan)
         end if
+    else if plan.todos <> invalid then
+        drawTodos(layer, c, plan.todos)
+    else if plan.agents <> invalid then
+        drawAgents(layer, c, plan.agents)
+    else if c.widget <> "" then
+        drawNews(layer, c, plan)
     end if
     delay = 0.0
     if turned and c.old <> invalid then
@@ -426,18 +477,23 @@ sub dbFade(c as Object, node as Object, a as Float, b as Float, seconds as Float
 end sub
 
 ' Exactly what a card will show. The card redraws only when this changes.
-function dbPlan(key as String, c as Object) as Object
+function dbPlan(widget as String, c as Object) as Object
     on = (m.top.online = true)
-    if key = "weather" then return { w: m.top.weather, on: on }
-    if key = "ai" then return { cards: dbCards("ai"), on: on }
-    if key = "scores" then return dbSlice(dbCards("scores"), c.page, 3)
-    if key = "left" or key = "right" then
-        if m.feedData <> invalid then
-            if key = "left" then return { todos: m.feedData.todos }
-            return { agents: m.feedData.agents }
-        end if
-        turns = m.leftNews
-        if key = "right" then turns = m.rightNews
+    if widget = "weather" then return { w: m.top.weather, on: on }
+    if widget = "ai" then return { cards: dbCards("ai"), on: on }
+    if widget = "scores" then
+        per = 3
+        if c.short then per = 2
+        return dbSlice(dbCards("scores"), c.page, per)
+    end if
+    if m.feedData <> invalid then
+        if widget = "today" then return { todos: m.feedData.todos }
+        if widget = "agents" then return { agents: m.feedData.agents }
+    end if
+    turns = invalid
+    if widget = "today" or widget = "news" then turns = m.leftNews
+    if widget = "agents" or widget = "tech" then turns = m.rightNews
+    if turns <> invalid then
         for n = 0 to turns.Count() - 1
             pick = turns[(c.page + n) mod turns.Count()]
             plan = dbNewsPage(pick[0], pick[1])
@@ -448,7 +504,7 @@ function dbPlan(key as String, c as Object) as Object
         end for
         return { feed: turns[0][0], rows: [], on: on }
     end if
-    if key = "stocks" then
+    if widget = "stocks" then
         stocks = dbCards("stocks")
         coins = dbCards("crypto")
         crypto = (c.page mod 2) = 1
@@ -468,8 +524,20 @@ function dbPlan(key as String, c as Object) as Object
         end if
     end for
     odds = dbCards("markets")
-    oddsPages = Int((odds.Count() + 2) / 3)
-    betPages = Int((held.Count() + 2) / 3)
+    perBets = 3
+    perOdds = 3
+    if c.wide then
+        perBets = 4
+        perOdds = 4
+    else if c.tall then
+        perBets = 6
+        perOdds = 6
+    else if not c.short then
+        perBets = 5
+        perOdds = 4
+    end if
+    oddsPages = Int((odds.Count() + perOdds - 1) / perOdds)
+    betPages = Int((held.Count() + perBets - 1) / perBets)
     turns = []
     most = oddsPages
     if betPages > most then most = betPages
@@ -480,10 +548,10 @@ function dbPlan(key as String, c as Object) as Object
     if turns.Count() = 0 then return { kind: "odds", rows: [], on: on }
     pick = turns[c.page mod turns.Count()]
     if pick[0] = "positions" then
-        plan = dbSlice(held, pick[1], 3)
+        plan = dbSlice(held, pick[1], perBets)
         plan.total = total
     else
-        plan = dbSlice(odds, pick[1], 3)
+        plan = dbSlice(odds, pick[1], perOdds)
     end if
     plan.kind = pick[0]
     return plan
@@ -535,8 +603,13 @@ function dbNewsPage(feed as String, page as Integer) as Dynamic
 end function
 
 ' ---------- the cards ----------
+'
+' Any widget can sit in any box, so each one draws for four shapes: short (440 x 344), medium
+' (440 x 512), tall (428 x 616) and wide (880 x 244).
 
 sub drawWeather(g as Object, c as Object, plan as Object)
+    edge = c.w - 28
+    if c.wide then edge = 412      ' now on the left, the next hours on the right
     w = plan.w
     if w = invalid or w.temp = invalid then
         dbText(g, m.city, 28, 20, 250, "bold", 26, m.C.text)
@@ -548,22 +621,28 @@ sub drawWeather(g as Object, c as Object, plan as Object)
     deg = Chr(176)
     dbText(g, m.city, 28, 20, 250, "bold", 26, m.C.text)
     dbText(g, dbStr(w.temp) + deg, 25, 48, 260, "display", 92, m.C.text)
-    dbPic(g, uiWeatherIcon(dbStr(w.kind), day), c.w - 128, 24, 104, 104)
+    dbPic(g, uiWeatherIcon(dbStr(w.kind), day), edge - 100, 24, 104, 104)
     dbText(g, dbStr(w.word), 28, 163, 210, "bold", 23, m.C.text)
     if w.hi <> invalid and w.lo <> invalid then dbText(g, "H:" + dbStr(w.hi) + deg + "  L:" + dbStr(w.lo) + deg, 28, 194, 210, "medium", 20, m.C.soft)
-    if w.feels <> invalid then dbText(g, "Feels like " + dbStr(w.feels) + deg, 232, 165, 180, "medium", 20, m.C.soft, "right")
+    if w.feels <> invalid then dbText(g, "Feels like " + dbStr(w.feels) + deg, edge - 180, 165, 180, "medium", 20, m.C.soft, "right")
     extra = ""
     if w.wind <> invalid then extra = "Wind " + dbStr(w.wind) + " mph"
     if w.precip <> invalid then
         if w.precip >= 30 then extra = dbStr(w.precip) + "% " + dbWet(w)
     end if
-    dbText(g, extra, 232, 194, 180, "medium", 20, m.C.soft, "right")
+    dbText(g, extra, edge - 180, 194, 180, "medium", 20, m.C.soft, "right")
     if Type(w.hours) <> "roArray" or w.hours.Count() = 0 then return
-    dbLine(g, 28, 234, c.w - 56, 1)
-    for i = 0 to w.hours.Count() - 1
-        if i > 5 then exit for
+    n = w.hours.Count()
+    if n > 6 then n = 6
+    if c.wide then
+        dbLine(g, 440, 28, 1, c.h - 56)
+    else
+        dbLine(g, 28, 234, c.w - 56, 1)
+    end if
+    tall = Int((c.h - 256) / n)     ' each row, when there is room to list the hours downwards
+    if tall > 62 then tall = 62
+    for i = 0 to n - 1
         h = w.hours[i]
-        x = 22 + i * 66
         label = dbStr(h.label)
         icon = uiWeatherIcon(dbStr(h.kind), h.day)
         temp = dbStr(h.temp)
@@ -572,9 +651,26 @@ sub drawWeather(g as Object, c as Object, plan as Object)
             icon = uiWeatherIcon(dbStr(w.kind), day)
             temp = dbStr(w.temp)
         end if
-        dbText(g, label, x, 246, 66, "medium", 17, m.C.soft, "center")
-        dbPic(g, icon, x + 13, 267, 40, 40)
-        dbText(g, temp + deg, x + 3, 308, 66, "bold", 20, m.C.text, "center")
+        if c.short then
+            x = 22 + i * 66
+            dbText(g, label, x, 246, 66, "medium", 17, m.C.soft, "center")
+            dbPic(g, icon, x + 13, 267, 40, 40)
+            dbText(g, temp + deg, x + 3, 308, 66, "bold", 20, m.C.text, "center")
+        else if c.wide then
+            x = 460 + i * 66
+            dbText(g, label, x, 62, 66, "medium", 18, m.C.soft, "center")
+            dbPic(g, icon, x + 9, 94, 48, 48)
+            dbText(g, temp + deg, x + 3, 156, 66, "bold", 22, m.C.text, "center")
+        else
+            y = 246 + i * tall
+            t = dbText(g, label, 28, y, 120, "medium", 20, m.C.soft)
+            t.height = tall
+            t.vertAlign = "center"
+            dbPic(g, icon, c.w / 2 - 20, y + (tall - 40) / 2, 40, 40)
+            t = dbText(g, temp + deg, edge - 100, y, 100, "bold", 22, m.C.text, "right")
+            t.height = tall
+            t.vertAlign = "center"
+        end if
     end for
 end sub
 
@@ -614,11 +710,26 @@ sub drawAi(g as Object, c as Object, plan as Object)
         dbEmpty(g, c, "AI Usage", "No numbers from your PC yet")
         return
     end if
+    split = c.w         ' where the rings end; on the wide box the table goes beside them
+    if c.wide then split = 440
     dbText(g, "AI Usage", 28, 20, 200, "bold", 26, m.C.text)
-    if total <> invalid then dbText(g, dbWhen(dbStr(total.snap)), 212, 26, 200, "medium", 18, m.C.faint, "right")
-    y = dbRings(g, limits, c.w)
-    dbLine(g, 28, y, c.w - 56, 1)
-    ends = [230, 324, 412]
+    if total <> invalid then dbText(g, dbWhen(dbStr(total.snap)), split - 228, 26, 200, "medium", 18, m.C.faint, "right")
+    y = dbRings(g, limits, split)
+    x = 28
+    each1 = 37
+    if c.wide then
+        x = 468
+        y = 14
+        each1 = 34
+        dbLine(g, 440, 28, 1, c.h - 56)
+    else
+        dbLine(g, 28, y, c.w - 56, 1)
+        if c.tall then each1 = 48
+        ' A short box has room for the rings and the totals, not for each tool as well.
+        if y + 38 + providers.Count() * each1 + 50 > c.h and total <> invalid then providers = []
+    end if
+    edge = c.w - 28
+    ends = [edge - 182, edge - 88, edge]
     head = ["Today", "7 days", "Cost"]
     for i = 0 to 2
         dbText(g, head[i], ends[i] - 90, y + 11, 90, "medium", 17, m.C.faint, "right")
@@ -626,28 +737,32 @@ sub drawAi(g as Object, c as Object, plan as Object)
     y = y + 38
     tints = { claude: "0xE28560FF", codex: "0x64D2FFFF", opencode: "0xFFD60AFF", antigravity: "0x4DA3FFFF" }
     for each row in providers
+        if y + each1 > c.h then exit for
         tint = tints[LCase(dbStr(row.label))]
         if tint = invalid then tint = m.C.green
-        dbPic(g, "pkg:/images/ui/dot.png", 28, y + 8, 10, 10, tint)
-        dbText(g, dbStr(row.label), 46, y, 116, "medium", 20, m.C.text)
+        dbPic(g, "pkg:/images/ui/dot.png", x, y + 8, 10, 10, tint)
+        dbText(g, dbStr(row.label), x + 18, y, 116, "medium", 20, m.C.text)
         vals = [dbStr(row.today), dbStr(row.week), dbCost(dbStr(row.cost))]
         for i = 0 to 2
             dbText(g, vals[i], ends[i] - 90, y, 90, "medium", 20, m.C.soft, "right")
         end for
-        y = y + 37
+        y = y + each1
     end for
     if total = invalid then return
-    y = y + 4
-    dbLine(g, 28, y, c.w - 56, 1)
-    y = y + 11
-    dbText(g, "Total", 28, y, 120, "bold", 20, m.C.text)
+    if providers.Count() > 0 then
+        y = y + 4
+        dbLine(g, x, y, edge - x, 1)
+        y = y + 11
+        if c.wide then y = y - 5
+    end if
+    dbText(g, "Total", x, y, 120, "bold", 20, m.C.text)
     vals = [dbStr(total.today), dbStr(total.week), dbCost(dbStr(total.cost))]
     for i = 0 to 2
         dbText(g, vals[i], ends[i] - 90, y, 90, "bold", 20, m.C.text, "right")
     end for
-    if dbStr(total.cost30) <> "" then
-        dbText(g, "Last 30 days", 28, y + 30, 200, "medium", 18, m.C.faint)
-        dbText(g, dbStr(total.cost30), 212, y + 30, 200, "medium", 18, m.C.soft, "right")
+    if dbStr(total.cost30) <> "" and y + 64 <= c.h then
+        dbText(g, "Last 30 days", x, y + 30, 200, "medium", 18, m.C.faint)
+        dbText(g, dbStr(total.cost30), edge - 200, y + 30, 200, "medium", 18, m.C.soft, "right")
     end if
 end sub
 
@@ -715,55 +830,70 @@ sub drawScores(g as Object, c as Object, plan as Object)
     end if
     dbText(g, "Scores", 28, 18, 300, "bold", 26, m.C.text)
     dbDots(g, c.w - 28, 30, plan.page, plan.pages)
+    per = 3
+    if c.short then per = 2
+    tall = Int((c.h - 68) / per)
     for i = 0 to plan.rows.Count() - 1
-        game = plan.rows[i]
-        x = 28 + i * 286
-        w = 252
-        if i > 0 then dbLine(g, x - 18, 68, 1, 148)
-        state = dbStr(game.state)
-        status = dbStr(game.status)
-        colour = m.C.soft
-        sx = x
-        if state = "in" then
-            dbPic(g, "pkg:/images/ui/dot.png", x, 70, 10, 10, m.C.red)
-            sx = x + 18
-            colour = m.C.red
-        else if state = "pre" and dbStr(game.day) <> "" then
-            status = dbStr(game.day) + " " + status
-            if dbStr(game.day) = "Today" then status = dbStr(game.status)
+        if c.wide then
+            x = 28 + i * 286
+            if i > 0 then dbLine(g, x - 18, 68, 1, 148)
+            dbGame(g, plan.rows[i], x, 63, 252, 60)
+        else
+            ' One under the other, with the teams closer together where three have to fit.
+            y = 56 + i * tall
+            apart = 60
+            if tall < 170 then apart = 49
+            dbLine(g, 28, y, c.w - 56, 1)
+            dbGame(g, plan.rows[i], 28, y + Int((tall - 83 - apart) / 2) + 2, c.w - 56, apart)
         end if
-        tv = ""
-        if state <> "post" then tv = dbStr(game.tv)
-        dbText(g, dbStr(game.league) + "  ·  " + status, sx, 63, w - (sx - x) - 76, "bold", 18, colour)
-        dbText(g, tv, x + w - 80, 64, 80, "medium", 17, m.C.faint, "right")
-        for n = 0 to 1
-            team = game.away
-            if n = 1 then team = game.home
-            if team <> invalid then
-                y = 100 + n * 60
-                colour = m.C.text
-                if state = "post" and team.win <> true then colour = m.C.faint
-                if dbStr(team.logo) <> "" then dbPic(g, dbStr(team.logo), x, y, 46, 46)
-                nm = dbText(g, dbStr(team.name), x + 58, y, 0, "bold", 23, colour)
-                nm.height = 46
-                nm.vertAlign = "center"
-                room = 124
-                if state = "pre" then room = 112
-                if nm.boundingRect().width > room then nm.text = dbStr(team.abbr)
-                score = dbStr(team.score)
-                weight = "display"
-                size = 34
-                if state = "pre" then
-                    score = dbStr(team.record)
-                    weight = "medium"
-                    size = 18
-                    colour = m.C.soft
-                end if
-                sc = dbText(g, score, x + w - 90, y, 90, weight, size, colour, "right")
-                sc.height = 46
-                sc.vertAlign = "center"
+    end for
+end sub
+
+' One game: the league and when, then the two teams, `apart` pixels from each other.
+sub dbGame(g as Object, game as Object, x as Integer, y as Integer, w as Integer, apart as Integer)
+    state = dbStr(game.state)
+    status = dbStr(game.status)
+    colour = m.C.soft
+    sx = x
+    if state = "in" then
+        dbPic(g, "pkg:/images/ui/dot.png", x, y + 7, 10, 10, m.C.red)
+        sx = x + 18
+        colour = m.C.red
+    else if state = "pre" and dbStr(game.day) <> "" then
+        status = dbStr(game.day) + " " + status
+        if dbStr(game.day) = "Today" then status = dbStr(game.status)
+    end if
+    tv = ""
+    if state <> "post" then tv = dbStr(game.tv)
+    dbText(g, dbStr(game.league) + "  ·  " + status, sx, y, w - (sx - x) - 76, "bold", 18, colour)
+    dbText(g, tv, x + w - 80, y + 1, 80, "medium", 17, m.C.faint, "right")
+    for n = 0 to 1
+        team = game.away
+        if n = 1 then team = game.home
+        if team <> invalid then
+            ty = y + apart - 23 + n * apart
+            colour = m.C.text
+            if state = "post" and team.win <> true then colour = m.C.faint
+            if dbStr(team.logo) <> "" then dbPic(g, dbStr(team.logo), x, ty, 46, 46)
+            nm = dbText(g, dbStr(team.name), x + 58, ty, 0, "bold", 23, colour)
+            nm.height = 46
+            nm.vertAlign = "center"
+            room = w - 128
+            if state = "pre" then room = w - 140
+            if nm.boundingRect().width > room then nm.text = dbStr(team.abbr)
+            score = dbStr(team.score)
+            weight = "display"
+            size = 34
+            if state = "pre" then
+                score = dbStr(team.record)
+                weight = "medium"
+                size = 18
+                colour = m.C.soft
             end if
-        end for
+            sc = dbText(g, score, x + w - 90, ty, 90, weight, size, colour, "right")
+            sc.height = 46
+            sc.vertAlign = "center"
+        end if
     end for
 end sub
 
@@ -777,24 +907,36 @@ sub drawTodos(g as Object, c as Object, d as Object)
         dbMiddle(g, c, msg)
         return
     end if
+    x = 28
+    bottom = c.h - 48       ' leaves a line for "+ 3 more"
+    if c.wide then
+        wide = (wide - 36) / 2      ' two columns
+        bottom = c.h - 12
+    end if
     y = 62
     shown = 0
     for each item in d.items
-        t = dbText(g, item, 54, y + 16, wide - 26, "medium", 23, m.C.text)
+        t = dbText(g, item, x + 26, y + 16, wide - 26, "medium", 23, m.C.text)
         t.wrap = true
         t.maxLines = 2
         t.lineSpacing = 1
         th = t.boundingRect().height
-        if y + th + 32 > c.h - 48 then
+        if y + th + 32 > bottom and c.wide and x = 28 then
+            x = x + wide + 36
+            y = 62
+            t.translation = [x + 26, y + 16]
+        end if
+        if y + th + 32 > bottom then
             g.removeChild(t)
             exit for
         end if
-        dbLine(g, 28, y, wide, 1)
-        dbPic(g, "pkg:/images/ui/dot.png", 30, y + 26, 10, 10, m.C.cyan)
+        dbLine(g, x, y, wide, 1)
+        dbPic(g, "pkg:/images/ui/dot.png", x + 2, y + 26, 10, 10, m.C.cyan)
         y = y + th + 32
         shown = shown + 1
     end for
-    if d.open > shown then dbText(g, "+ " + (d.open - shown).ToStr() + " more", 54, y + 12, wide - 26, "medium", 18, m.C.faint)
+    ' In two columns the count at the top has to do.
+    if d.open > shown and not c.wide then dbText(g, "+ " + (d.open - shown).ToStr() + " more", 54, y + 12, wide - 26, "medium", 18, m.C.faint)
 end sub
 
 sub drawAgents(g as Object, c as Object, d as Object)
@@ -808,13 +950,36 @@ sub drawAgents(g as Object, c as Object, d as Object)
     if d.connected = 1 then computers = " computer"
     dbText(g, d.connected.ToStr() + computers, 180, 24, c.w - 208, "medium", 18, m.C.soft, "right")
     rows = [[d.waiting, "Waiting for you", m.C.orange], [d.working, "Working", m.C.green]]
+    tall = 225
+    size = 104
+    numberY = 22
+    textY = 152
+    if c.tall then
+        tall = 270
+        numberY = 46
+        textY = 176
+    else if c.short then
+        tall = 141
+        size = 64
+        numberY = 10
+        textY = 92
+    else if c.wide then
+        wide = (wide - 36) / 2
+        numberY = 4
+        textY = 130
+    end if
     for i = 0 to 1
-        y = 62 + i * 270
+        x = 28
+        y = 62 + i * tall
+        if c.wide then
+            x = 28 + i * (wide + 36)
+            y = 62
+        end if
         colour = rows[i][2]
         if rows[i][0] = 0 then colour = m.C.faint
-        dbLine(g, 28, y, wide, 1)
-        dbText(g, rows[i][0].ToStr(), 26, y + 46, wide, "display", 104, colour)
-        dbText(g, rows[i][1], 28, y + 176, wide, "medium", 25, m.C.text)
+        dbLine(g, x, y, wide, 1)
+        dbText(g, rows[i][0].ToStr(), x - 2, y + numberY, wide, "display", size, colour)
+        dbText(g, rows[i][1], x, y + textY, wide, "medium", 25, m.C.text)
     end for
 end sub
 
@@ -826,10 +991,26 @@ sub drawNews(g as Object, c as Object, plan as Object)
     end if
     wide = c.w - 56
     dbText(g, sec.title, 28, 18, wide, "bold", 26, sec.colour)
+    x = 28
     y = 64
     start = 0
-    if plan.hero then
-        lead = plan.rows[0]
+    lead = plan.rows[0]
+    if plan.hero and c.wide then
+        ' The picture on the left, the words beside it.
+        dbPic(g, m.top.media + lead.img, 28, 66, 304, 152)
+        x = 356
+        wide = c.w - 28 - x
+        t = dbText(g, lead.title, x, 60, wide, "bold", 25, m.C.text)
+        t.wrap = true
+        t.maxLines = 2
+        t.lineSpacing = 1
+        y = 64 + t.boundingRect().height
+        dbText(g, lead.meta, x, y, wide, "medium", 17, m.C.soft)
+        y = y + 29
+        dbLine(g, x, y, wide, 1)
+        y = y + 9
+        start = 1
+    else if plan.hero and not c.short then
         dbPic(g, m.top.media + lead.img, 28, y, wide, wide / 2)
         y = y + wide / 2 + 13
         t = dbText(g, lead.title, 28, y, wide, "bold", 25, m.C.text)
@@ -842,19 +1023,28 @@ sub drawNews(g as Object, c as Object, plan as Object)
         dbLine(g, 28, y, wide, 1)
         y = y + 12
         start = 1
+    else if c.wide then
+        wide = (wide - 36) / 2      ' no picture: headlines in two columns
     end if
+    top = y
     for i = start to plan.rows.Count() - 1
         row = plan.rows[i]
-        t = dbText(g, row.title, 28, y, wide, "medium", 21, m.C.text)
+        t = dbText(g, row.title, x, y, wide, "medium", 21, m.C.text)
         t.wrap = true
         t.maxLines = 2
+        if c.wide and start = 1 then t.maxLines = 1     ' one line is all that's left beside the picture
         t.lineSpacing = 1
         th = t.boundingRect().height
+        if y + th + 28 > c.h - 16 and c.wide and start = 0 and x = 28 then
+            x = x + wide + 36
+            y = top
+            t.translation = [x, y]
+        end if
         if y + th + 28 > c.h - 16 then
             g.removeChild(t)
             exit for
         end if
-        dbText(g, row.meta, 28, y + th + 5, wide, "medium", 17, m.C.faint)
+        dbText(g, row.meta, x, y + th + 5, wide, "medium", 17, m.C.faint)
         y = y + th + 40
     end for
 end sub
@@ -869,82 +1059,132 @@ sub drawStocks(g as Object, c as Object, plan as Object)
     cut = Instr(1, when, "  ·  ")
     if cut = 0 then cut = Instr(1, when, " · ")
     if cut > 0 then when = Left(when, cut - 1)
-    dbText(g, dbWhen(when), 212, 26, 200, "medium", 18, m.C.faint, "right")
-    for i = 0 to plan.rows.Count() - 1
-        if i > 7 then exit for
-        dbQuote(g, plan.rows[i], 64 + i * 54)
+    dbText(g, dbWhen(when), c.w - 228, 26, 200, "medium", 18, m.C.faint, "right")
+    dbQuotes(g, c, plan.rows)
+end sub
+
+' As many quotes as fit, eight at most: two columns on the wide box, one on the others.
+sub dbQuotes(g as Object, c as Object, quotes as Object)
+    tall = 54
+    if c.tall then tall = 67
+    down = Int((c.h - 64) / tall)
+    w = c.w - 56
+    if c.wide then w = (w - 36) / 2
+    for i = 0 to quotes.Count() - 1
+        col = Int(i / down)
+        if i > 7 or (col > 0 and not c.wide) then exit for
+        dbQuote(g, quotes[i], 28 + col * (w + 36), 64 + (i mod down) * tall, w)
     end for
 end sub
 
 ' One quote: symbol and name, today's line, price and change.
-sub dbQuote(g as Object, q as Object, y as Integer)
-    dbText(g, dbStr(q.sym), 28, y, 120, "bold", 22, m.C.text)
-    dbText(g, dbStr(q.name), 28, y + 27, 130, "medium", 17, m.C.faint)
-    if dbStr(q.spark) <> "" then dbPic(g, m.top.media + dbStr(q.spark), 164, y + 3, 118, 44)
-    dbText(g, dbStr(q.price), 286, y, 126, "medium", 21, m.C.text, "right")
+sub dbQuote(g as Object, q as Object, x as Integer, y as Integer, w as Integer)
+    dbText(g, dbStr(q.sym), x, y, 120, "bold", 22, m.C.text)
+    dbText(g, dbStr(q.name), x, y + 27, 130, "medium", 17, m.C.faint)
+    if dbStr(q.spark) <> "" then dbPic(g, m.top.media + dbStr(q.spark), x + 136, y + 3, 118, 44)
+    dbText(g, dbStr(q.price), x + w - 126, y, 126, "medium", 21, m.C.text, "right")
     if q.change <> invalid then
         colour = m.C.green
         if q.change < 0 then colour = m.C.red
-        dbText(g, dbPercent(q.change), 286, y + 26, 126, "bold", 18, colour, "right")
+        dbText(g, dbPercent(q.change), x + w - 126, y + 26, 126, "bold", 18, colour, "right")
     end if
 end sub
 
 sub drawCrypto(g as Object, c as Object, plan as Object)
     dbText(g, "Crypto", 28, 20, 200, "bold", 26, m.C.text)
-    dbText(g, "24 hours", 212, 26, 200, "medium", 18, m.C.faint, "right")
+    dbText(g, "24 hours", c.w - 228, 26, 200, "medium", 18, m.C.faint, "right")
     n = plan.rows.Count()
-    roomy = n <= 4
-    tall = 54
-    if roomy then tall = Int(280 / n)
-    if roomy and plan.fng.Count() = 0 then tall = Int(420 / n)
+    ' With up to four coins the rows spread out and Fear & Greed gets a place, except on the short box.
+    mood = (plan.fng.Count() > 0 and not c.short)
+    down = 4
+    if c.wide then down = 3
+    if n > down then
+        dbQuotes(g, c, plan.rows)
+        return
+    end if
+    w = c.w - 56
+    area = c.h - 92
+    if c.wide then
+        w = (w - 36) / 2
+        area = c.h - 68
+    else if mood then
+        area = c.h - 232
+    end if
+    tall = Int(area / n)
     for i = 0 to n - 1
-        if i > 7 then exit for
-        if roomy and i > 0 then dbLine(g, 28, 60 + i * tall, c.w - 56, 1)
-        dbQuote(g, plan.rows[i], 62 + i * tall + Int((tall - 52) / 2))
+        if i > 0 then dbLine(g, 28, 60 + i * tall, w, 1)
+        dbQuote(g, plan.rows[i], 28, 62 + i * tall + Int((tall - 52) / 2), w)
     end for
-    if not roomy or plan.fng.Count() = 0 then return
+    if not mood then return
+    x = 28
+    y = c.h - 162
+    if c.wide then
+        x = x + w + 36
+        y = 66
+    end if
     f = plan.fng[0]
     score = Val(dbStr(f.value))
-    y = 350
-    dbLine(g, 28, y, c.w - 56, 1)
-    dbText(g, "Fear & Greed", 28, y + 18, 240, "bold", 21, m.C.text)
-    dbText(g, dbStr(f.label), 28, y + 48, 240, "medium", 19, m.C.soft)
-    dbText(g, dbStr(f.value), 252, y + 12, 160, "display", 52, m.C.text, "right")
-    dbPic(g, "pkg:/images/ui/meter.png", 28, y + 100, c.w - 56, 12)
-    x = 28 + (c.w - 56 - 24) * score / 100
-    dbPic(g, "pkg:/images/ui/dot.png", x - 2, y + 92, 28, 28, "0x00000066")
-    dbPic(g, "pkg:/images/ui/dot.png", x, y + 94, 24, 24, m.C.text)
+    dbLine(g, x, y, w, 1)
+    dbText(g, "Fear & Greed", x, y + 18, 240, "bold", 21, m.C.text)
+    dbText(g, dbStr(f.label), x, y + 48, 240, "medium", 19, m.C.soft)
+    dbText(g, dbStr(f.value), x + w - 160, y + 12, 160, "display", 52, m.C.text, "right")
+    dbPic(g, "pkg:/images/ui/meter.png", x, y + 100, w, 12)
+    at = x + (w - 24) * score / 100
+    dbPic(g, "pkg:/images/ui/dot.png", at - 2, y + 92, 28, 28, "0x00000066")
+    dbPic(g, "pkg:/images/ui/dot.png", at, y + 94, 24, 24, m.C.text)
 end sub
 
 sub drawPositions(g as Object, c as Object, plan as Object)
     dbText(g, "My Bets", 28, 18, 200, "bold", 26, m.C.text)
     t = plan.total
     y = 66
+    edge = c.w - 28
     if t <> invalid then
-        dbText(g, dbStr(t.value), 212, 18, 200, "bold", 26, m.C.text, "right")
-        dbText(g, "Polymarket", 28, 51, 180, "medium", 17, m.C.faint)
+        value = dbText(g, dbStr(t.value), edge - 200, 18, 200, "bold", 26, m.C.text, "right")
+        x = edge - 200
+        if c.wide then      ' one line for all of it
+            dbText(g, "Polymarket", 140, 24, 180, "medium", 17, m.C.faint)
+            value.width = 0
+            wide = value.boundingRect().width
+            value.translation = [edge - wide, 18]
+            x = edge - wide - 220
+        else
+            dbText(g, "Polymarket", 28, 51, 180, "medium", 17, m.C.faint)
+        end if
         if t.pnl <> invalid then
             colour = m.C.green
             if t.pnl < 0 then colour = m.C.red
-            dbText(g, dbMoney(t.pnl), 212, 50, 200, "bold", 18, colour, "right")
+            down = 50
+            if c.wide then down = 23
+            dbText(g, dbMoney(t.pnl), x, down, 200, "bold", 18, colour, "right")
         end if
-        y = 88
+        if not c.wide then y = 88
     end if
+    w = c.w - 56
+    if c.wide then w = (w - 36) / 2
     for i = 0 to plan.rows.Count() - 1
-        b = plan.rows[i]
-        dbLine(g, 28, y, c.w - 56, 1)
-        dbText(g, dbStr(b.event), 28, y + 10, c.w - 160, "bold", 20, m.C.text)
-        dbText(g, dbStr(b.value), c.w - 128, y + 10, 100, "medium", 20, m.C.text, "right")
-        detail = dbStr(b.line).Replace(" -> ", " " + Chr(8594) + " ").Replace("  ", "  ·  ")
-        if dbStr(b.sym) <> "" then detail = dbStr(b.sym) + "  ·  " + detail
-        dbText(g, detail, 28, y + 39, c.w - 160, "medium", 18, m.C.soft)
-        if b.pnl <> invalid then
-            colour = m.C.green
-            if b.pnl < 0 then colour = m.C.red
-            dbText(g, dbMoney(b.pnl), c.w - 128, y + 39, 100, "bold", 18, colour, "right")
+        x = 28
+        row = i
+        if c.wide then
+            x = 28 + (i mod 2) * (w + 36)
+            row = Int(i / 2)
         end if
-        y = y + 81
+        dbBet(g, plan.rows[i], x, y + row * 81, w)
     end for
+end sub
+
+sub dbBet(g as Object, b as Object, x as Integer, y as Integer, w as Integer)
+    dbLine(g, x, y, w, 1)
+    dbText(g, dbStr(b.event), x, y + 10, w - 104, "bold", 20, m.C.text)
+    dbText(g, dbStr(b.value), x + w - 100, y + 10, 100, "medium", 20, m.C.text, "right")
+    detail = dbStr(b.line).Replace(" -> ", " " + Chr(8594) + " ").Replace("  ", "  ·  ")
+    if dbStr(b.sym) <> "" then detail = dbStr(b.sym) + "  ·  " + detail
+    dbText(g, detail, x, y + 39, w - 90, "medium", 18, m.C.soft)
+    if b.pnl <> invalid then
+        colour = m.C.green
+        if b.pnl < 0 then colour = m.C.red
+        dbText(g, dbMoney(b.pnl), x + w - 100, y + 39, 100, "bold", 18, colour, "right")
+    end if
 end sub
 
 sub drawOdds(g as Object, c as Object, plan as Object)
@@ -954,38 +1194,47 @@ sub drawOdds(g as Object, c as Object, plan as Object)
     end if
     dbText(g, "Live Odds", 28, 18, 200, "bold", 26, m.C.text)
     dbDots(g, c.w - 28, 30, plan.page, plan.pages)
-    wide = c.w - 56
+    w = c.w - 56
+    if c.wide then w = (w - 36) / 2
     for i = 0 to plan.rows.Count() - 1
-        o = plan.rows[i]
-        y = 64 + i * 92
-        name = dbStr(o.event)
-        if name = "" then name = dbStr(o.title)
-        dbText(g, name, 28, y, wide - 90, "bold", 20, m.C.text)
-        dbText(g, dbStr(o.tag), c.w - 112, y + 2, 84, "bold", 17, m.C.faint, "right")
-        odds = dbStr(o.odds)
-        cut = Instr(1, odds, "  ·  ")
-        if cut = 0 then cut = Instr(1, odds, " · ")
-        if cut > 0 then
-            dbText(g, Left(odds, cut - 1), 28, y + 28, wide / 2 + 20, "medium", 18, m.C.soft)
-            other = Mid(odds, cut).Replace("·", "").Trim()
-            at = 0
-            for n = 1 to Len(other)
-                if Mid(other, n, 1) = " " then at = n
-            end for
-            dbText(g, Mid(other, at + 1), 28, y + 28, wide, "medium", 18, m.C.soft, "right")
-            if at > 0 then
-                dbText(g, Left(other, at - 1), 28 + wide / 2 + 24, y + 28, wide / 2 - 70, "medium", 18, m.C.soft, "right")
-            end if
-        else
-            dbText(g, odds, 28, y + 28, wide, "medium", 18, m.C.soft)
+        x = 28
+        row = i
+        if c.wide then
+            x = 28 + (i mod 2) * (w + 36)
+            row = Int(i / 2)
         end if
-        if o.yes <> invalid then
-            dbPic(g, "pkg:/images/ui/bar.9.png", 28, y + 57, wide, 8, "0xFFFFFF2E")
-            lit = wide * o.yes / 100
-            if lit < 10 then lit = 10
-            dbPic(g, "pkg:/images/ui/bar.9.png", 28, y + 57, lit, 8, m.C.blue)
-        end if
+        dbOdds(g, plan.rows[i], x, 64 + row * 92, w)
     end for
+end sub
+
+sub dbOdds(g as Object, o as Object, x as Integer, y as Integer, w as Integer)
+    name = dbStr(o.event)
+    if name = "" then name = dbStr(o.title)
+    dbText(g, name, x, y, w - 90, "bold", 20, m.C.text)
+    dbText(g, dbStr(o.tag), x + w - 84, y + 2, 84, "bold", 17, m.C.faint, "right")
+    odds = dbStr(o.odds)
+    cut = Instr(1, odds, "  ·  ")
+    if cut = 0 then cut = Instr(1, odds, " · ")
+    if cut > 0 then
+        dbText(g, Left(odds, cut - 1), x, y + 28, w / 2 + 20, "medium", 18, m.C.soft)
+        other = Mid(odds, cut).Replace("·", "").Trim()
+        at = 0
+        for n = 1 to Len(other)
+            if Mid(other, n, 1) = " " then at = n
+        end for
+        dbText(g, Mid(other, at + 1), x, y + 28, w, "medium", 18, m.C.soft, "right")
+        if at > 0 then
+            dbText(g, Left(other, at - 1), x + w / 2 + 24, y + 28, w / 2 - 70, "medium", 18, m.C.soft, "right")
+        end if
+    else
+        dbText(g, odds, x, y + 28, w, "medium", 18, m.C.soft)
+    end if
+    if o.yes <> invalid then
+        dbPic(g, "pkg:/images/ui/bar.9.png", x, y + 57, w, 8, "0xFFFFFF2E")
+        lit = w * o.yes / 100
+        if lit < 10 then lit = 10
+        dbPic(g, "pkg:/images/ui/bar.9.png", x, y + 57, lit, 8, m.C.blue)
+    end if
 end sub
 
 ' Top right: is Claude, OpenAI or GitHub having problems? Turns into a notice if the relay is gone.

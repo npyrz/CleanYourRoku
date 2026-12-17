@@ -5,6 +5,8 @@ Optional. Point the dashboard at a web address of your own, and its two news car
 - **Today:** how many to-dos are open and done, and the first few open ones
 - **Agents:** how many AI agents are waiting for you and how many are working
 
+The same address can also [choose what goes where](#choose-what-goes-where): which widget sits in which box of the dashboard, and which ones you leave out.
+
 Anything that can answer a web request with a little JSON will do: a to-do app, a home server, a script.
 
 **Nothing changes if you skip this.** The news cards, the other cards, the music and the settings on the TV stay as they are.
@@ -63,12 +65,54 @@ The TV sends `GET` to your address, with `Accept: application/json` and, if you 
 - Send only what may be seen on a TV in your living room. Leave out messages, IDs and anything private.
 - If you don't have current numbers, answer with an error such as 503 instead of old ones. The TV can't tell how old they are.
 
+## Choose what goes where
+
+Also optional. Add a `layout` to the reply, and the dashboard rearranges itself the next time it asks:
+
+```json
+{
+  "todos": { "open": 1, "done": 0, "items": ["sample task"] },
+  "agents": { "connected": 1, "working": 1, "waiting": 0 },
+  "layout": ["weather", "ai", "scores", "today", "agents", "stocks", "bets"]
+}
+```
+
+That is the usual arrangement, and what you get without a `layout`. It's always a list of seven: one widget for each box, in this order.
+
+| | Box | Size |
+|---|---|---|
+| 1 | Left, top | 440 × 344 |
+| 2 | Left, bottom | 440 × 516 |
+| 3 | Middle, the wide one on top | 880 × 244 |
+| 4 | Middle, bottom left | 428 × 616 |
+| 5 | Middle, bottom right | 428 × 616 |
+| 6 | Right, top | 440 × 512 |
+| 7 | Right, bottom | 440 × 348 |
+
+| Name | What it shows |
+|---|---|
+| `weather` | The weather now and over the next six hours |
+| `ai` | AI usage |
+| `scores` | Scores |
+| `today`, `agents` | The two cards above, or news while there's nothing to show |
+| `stocks` | Stocks and crypto, taking turns |
+| `bets` | Your Polymarket bets and the live odds, taking turns |
+| `news` | Market, local and top stories |
+| `tech` | Tech, sports, AI and Hacker News stories |
+| `""` | Nothing |
+
+- Any widget fits any box, and draws itself to suit. A smaller box shows fewer rows.
+- Use each name once. If the list is wrong in any way, the TV ignores it, shows the usual arrangement, and still shows your to-dos and agents.
+- The TV remembers the last arrangement, so it stays when your feed is off.
+- **The boxes themselves can't move.** Their frosted glass is part of the skyline video. For the same reason an empty box is still a blank pane of glass while the video plays. Over the still photo it disappears.
+- **To hide the two cards and keep your arrangement,** answer 200 with only a `layout`. The news comes back in their place right away.
+
 ## When it doesn't answer
 
 The TV asks every 20 seconds while the dashboard is open, and not at all otherwise. After one bad reply it keeps the cards and tries again 5 seconds later. After two in a row it goes back to the news, within about 40 seconds, and it keeps trying. A bad reply is a timeout, any status but 200, or anything that doesn't match the description above.
 
-**Want an on/off switch?** Put it in the app behind your feed. While it's off, answer with an error such as 503, and the TV shows the news instead. Turn it back on and the cards return. Either way takes about half a minute, with nothing to rebuild or install.
+**Want an on/off switch?** Put it in the app behind your feed. While it's off, answer with an error such as 503, or with [only a `layout`](#choose-what-goes-where), and the TV shows the news instead. Turn it back on and the cards return. Either way takes about half a minute, with nothing to rebuild or install.
 
 **Only seeing news?** Try the `curl` command above from another device on the same network. `401` means the key is wrong, or the feed only answers the TV's own address. If the reply looks right there, compare each field with the table: one missing or misspelled field turns down the whole reply.
 
-**What's been tested:** the cards on one onn. Roku TV (Roku OS 16), with a feed over `http` on the home network. Every fallback above was tried in a Roku simulator with made-up data, not on the TV. `https` hasn't been tried on a real Roku.
+**What's been tested:** the cards on one onn. Roku TV (Roku OS 16), with a feed over `http` on the home network. Every fallback above, and every widget in every size of box, was tried in a Roku simulator with made-up data, not on the TV. `https` hasn't been tried on a real Roku.

@@ -21,7 +21,7 @@
 - Weather in your configured city: now, today's high and low, and the next few hours
 - AI usage: how much of your Claude and Codex plans is left (5 hours and week), plus tokens and cost for Claude Code, Codex and others
 - Live scores and upcoming games, configured teams first
-- Two news cards that rotate market, AI, tech, sports, local, world and Hacker News stories, with pictures, or [your own to-dos and AI agents](dashboard-feed.md) if you set that up
+- Two news cards that rotate market, AI, tech, sports, local, world and Hacker News stories, with pictures, or [your own to-dos and AI agents](dashboard-feed.md) if you set that up. Your own feed can also [move the cards around](dashboard-feed.md#choose-what-goes-where) or leave some out
 - Stocks with the day's chart, taking turns with crypto and the Fear & Greed index
 - Polymarket: your open bets, taking turns with live NFL, NBA, NHL and crypto odds
 - Small lights in the header for Claude, OpenAI and GitHub outages
@@ -174,7 +174,7 @@ python3 scripts/ai_usage.py --push http://<RELAY_IP>:8769
 
 It runs until you stop it, so start it at sign-in with Task Scheduler. It uses the same `LIVE_PANEL_TOKEN` from that PC's `.env`, and the relay only accepts it from its own computer or your Tailscale network, so use the relay's Tailscale address. Set `AI_USAGE=push` in the relay's `.env` so it never counts its own logs. `python3 scripts/ai_usage.py` on its own prints the numbers, which is a quick check. Older Codex sessions are compressed; reading them needs Python 3.14, or `pip install zstandard` on older versions.
 
-**Adding a card later:** for to-dos and agents, use [your own feed](dashboard-feed.md), which needs no code. For anything else, add a fetcher in `scripts/live_panel.py`, then give the card a box in `dbLayout()`, its content in `dbPlan()` and a drawer in `dbDraw()`, all in `components/Dashboard.xml`. Add the same box to `DASH_GLASS` in `scripts/make_skyline.py`, or it won't have frosted glass behind it.
+**Adding a card later:** for to-dos and agents, use [your own feed](dashboard-feed.md), which needs no code. For anything else, add a fetcher in `scripts/live_panel.py`. Then, in `components/Dashboard.xml`, give the card its content in `dbPlan()` and a drawer in `dbDraw()`, and in `components/DashboardFeed.brs` a name in `dfLayout()`. To show it without a feed, put that name in one of the seven places in `dfUsualLayout()`.
 
 ## Connect Polymarket US
 
