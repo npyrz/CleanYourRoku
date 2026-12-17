@@ -64,7 +64,7 @@ components/Launcher.xml   Task that opens the selected app (roAppManager.LaunchA
 components/AppTile.xml    One grid tile (the app's logo, focus ring and shadow)
 components/LivePanel.*    Home ticker (rotating feed card) and the Settings screen
 components/Dashboard.xml  Full-screen dashboard of every feed, on frosted-glass cards
-components/DashboardFeed.brs, DashboardFeedTask.xml  Fetch and check the optional feed of your own for the two news cards (docs/dashboard-feed.md); never through the relay
+components/DashboardFeed.brs, DashboardFeedTask.xml  Fetch and check the optional feed of your own for the two news cards and for which widget goes in which box (docs/dashboard-feed.md); never through the relay
 components/Theme.brs      Shared fonts, colours, "5m ago" times and weather icons
 components/WeatherTask.xml, LivePanelTask.xml  Fetch the configured city's weather and the relay's feeds
 fonts/                    Inter (SIL Open Font License), trimmed by scripts/make_fonts.py
