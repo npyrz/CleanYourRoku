@@ -7,6 +7,9 @@
   `online`, and `glass` (true while the frosted video is behind the cards; without it each
   card draws its own dark background).
 
+  If the build was given a dashboard feed (docs/dashboard-feed.md), the two news cards show its
+  to-dos and agents instead, for as long as it answers. The relay has no part in that.
+
   The card boxes in dbLayout() are also baked into the video as frosted glass. If you move
   one, change DASH_GLASS in scripts/make_skyline.py and build the videos again.
 -->
@@ -28,6 +31,14 @@ sub init()
     m.tick = 0
     m.serial = 0
     m.cards = {}
+    m.feed = invalid            ' where your own feed is, if you set one
+    m.feedData = invalid        ' its last good reply
+    m.feedMisses = 0
+    m.feedWait = 0
+    config = ParseJson(ReadAsciiFile("pkg:/source/live-panel.json"))
+    if Type(config) = "roAssociativeArray" then
+        if Type(config.feed) = "roAssociativeArray" then m.feed = config.feed
+    end if
     ' Which feeds each news card turns through, in order; the number is the page.
     m.leftNews = [["marketnews", 0], ["local", 0], ["marketnews", 1], ["news", 0]]
     m.rightNews = [["tech", 0], ["sports", 0], ["ainews", 0], ["hn", 0], ["tech", 1], ["sports", 1], ["ainews", 1]]
@@ -86,6 +97,9 @@ end function
 sub dbActive()
     if m.top.active then
         m.tick = 0
+        m.feedData = invalid    ' what it said last time may be hours old
+        m.feedMisses = 0
+        dbFeedFetch()
         m.timer.control = "start"
         dbClock()
         dbRefresh()
@@ -113,6 +127,8 @@ sub dbOnTimer()
             end if
         end if
     end for
+    m.feedWait = m.feedWait - 1
+    if m.feedWait <= 0 then dbFeedFetch()
     m.tick = m.tick + 1
     at = m.tick mod 24
     if at = 0 then
@@ -126,6 +142,37 @@ sub dbOnTimer()
     else if at = 20 then
         dbTurn("bets")
     end if
+end sub
+
+' Your own feed: asked every 20 seconds while the dashboard is open.
+sub dbFeedFetch()
+    if m.feed = invalid or m.feedTask <> invalid then return
+    m.feedWait = 20
+    m.feedTask = CreateObject("roSGNode", "DashboardFeedTask")
+    m.feedTask.url = dbStr(m.feed.url)
+    m.feedTask.key = dbStr(m.feed.key)
+    m.feedTask.observeField("result", "dbFeedReceive")
+    m.feedTask.control = "run"
+end sub
+
+sub dbFeedReceive()
+    task = m.feedTask
+    m.feedTask = invalid
+    if task = invalid or m.top.active <> true then return
+    had = (m.feedData <> invalid)
+    snapshot = task.result.snapshot
+    if snapshot <> invalid then
+        m.feedData = snapshot
+        m.feedMisses = 0
+    else
+        ' One missed reply is nothing; after two in a row the news comes back.
+        m.feedMisses = m.feedMisses + 1
+        if m.feedMisses = 1 then m.feedWait = 5
+        if m.feedMisses >= 2 then m.feedData = invalid
+    end if
+    swapped = (had <> (m.feedData <> invalid))
+    dbDraw("left", swapped)
+    dbDraw("right", swapped)
 end sub
 
 sub dbTurn(key as String)
@@ -296,6 +343,10 @@ end sub
 sub dbEmpty(g as Object, c as Object, title as String, msg as String)
     dbText(g, title, 28, 20, c.w - 56, "bold", 26, m.C.text)
     if m.top.online <> true then msg = "Waiting for the laptop"
+    dbMiddle(g, c, msg)
+end sub
+
+sub dbMiddle(g as Object, c as Object, msg as String)
     lb = dbText(g, msg, 28, 0, c.w - 56, "medium", 21, m.C.faint, "center")
     lb.height = c.h
     lb.vertAlign = "center"
@@ -329,7 +380,13 @@ sub dbDraw(key as String, turned as Boolean)
     else if key = "scores" then
         drawScores(layer, c, plan)
     else if key = "left" or key = "right" then
-        drawNews(layer, c, plan)
+        if plan.todos <> invalid then
+            drawTodos(layer, c, plan.todos)
+        else if plan.agents <> invalid then
+            drawAgents(layer, c, plan.agents)
+        else
+            drawNews(layer, c, plan)
+        end if
     else if key = "stocks" then
         if plan.crypto then
             drawCrypto(layer, c, plan)
@@ -375,6 +432,10 @@ function dbPlan(key as String, c as Object) as Object
     if key = "ai" then return { cards: dbCards("ai"), on: on }
     if key = "scores" then return dbSlice(dbCards("scores"), c.page, 3)
     if key = "left" or key = "right" then
+        if m.feedData <> invalid then
+            if key = "left" then return { todos: m.feedData.todos }
+            return { agents: m.feedData.agents }
+        end if
         turns = m.leftNews
         if key = "right" then turns = m.rightNews
         for n = 0 to turns.Count() - 1
@@ -703,6 +764,57 @@ sub drawScores(g as Object, c as Object, plan as Object)
                 sc.vertAlign = "center"
             end if
         end for
+    end for
+end sub
+
+sub drawTodos(g as Object, c as Object, d as Object)
+    wide = c.w - 56
+    dbText(g, "Today", 28, 18, 150, "bold", 26, m.C.cyan)
+    dbText(g, d.open.ToStr() + " open  ·  " + d.done.ToStr() + " done", 180, 24, c.w - 208, "medium", 18, m.C.soft, "right")
+    if d.items.Count() = 0 then
+        msg = "Nothing left to do"
+        if d.open > 0 then msg = d.open.ToStr() + " to do"
+        dbMiddle(g, c, msg)
+        return
+    end if
+    y = 62
+    shown = 0
+    for each item in d.items
+        t = dbText(g, item, 54, y + 16, wide - 26, "medium", 23, m.C.text)
+        t.wrap = true
+        t.maxLines = 2
+        t.lineSpacing = 1
+        th = t.boundingRect().height
+        if y + th + 32 > c.h - 48 then
+            g.removeChild(t)
+            exit for
+        end if
+        dbLine(g, 28, y, wide, 1)
+        dbPic(g, "pkg:/images/ui/dot.png", 30, y + 26, 10, 10, m.C.cyan)
+        y = y + th + 32
+        shown = shown + 1
+    end for
+    if d.open > shown then dbText(g, "+ " + (d.open - shown).ToStr() + " more", 54, y + 12, wide - 26, "medium", 18, m.C.faint)
+end sub
+
+sub drawAgents(g as Object, c as Object, d as Object)
+    wide = c.w - 56
+    dbText(g, "Agents", 28, 18, 150, "bold", 26, m.C.purple)
+    if d.connected = 0 then
+        dbMiddle(g, c, "No computers connected")
+        return
+    end if
+    computers = " computers"
+    if d.connected = 1 then computers = " computer"
+    dbText(g, d.connected.ToStr() + computers, 180, 24, c.w - 208, "medium", 18, m.C.soft, "right")
+    rows = [[d.waiting, "Waiting for you", m.C.orange], [d.working, "Working", m.C.green]]
+    for i = 0 to 1
+        y = 62 + i * 270
+        colour = rows[i][2]
+        if rows[i][0] = 0 then colour = m.C.faint
+        dbLine(g, 28, y, wide, 1)
+        dbText(g, rows[i][0].ToStr(), 26, y + 46, wide, "display", 104, colour)
+        dbText(g, rows[i][1], 28, y + 176, wide, "medium", 25, m.C.text)
     end for
 end sub
 

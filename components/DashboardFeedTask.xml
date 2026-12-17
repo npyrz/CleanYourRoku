@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Asks your own dashboard feed for its numbers once. `result.snapshot` is missing if anything went wrong. -->
+<component name="DashboardFeedTask" extends="Task">
+    <interface>
+        <field id="url" type="string" />
+        <field id="key" type="string" />
+        <field id="result" type="assocarray" alwaysNotify="true" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/DashboardFeed.brs" />
+    <script type="text/brightscript"><![CDATA[
+sub init()
+    m.top.functionName = "fetchDashboardFeed"
+end sub
+
+sub fetchDashboardFeed()
+    result = {}     ' never invalid itself, so the dashboard always hears back
+    transfer = CreateObject("roUrlTransfer")
+    if LCase(Left(m.top.url, 8)) = "https://" then
+        ' Only talk to a server whose certificate is valid for its name.
+        transfer.SetCertificatesFile("common:/certs/ca-bundle.crt")
+        transfer.InitClientCertificates()
+        transfer.EnablePeerVerification(true)
+        transfer.EnableHostVerification(true)
+    end if
+    transfer.SetUrl(m.top.url)
+    transfer.AddHeader("Accept", "application/json")
+    if m.top.key <> "" then transfer.AddHeader("Authorization", "Bearer " + m.top.key)
+    port = CreateObject("roMessagePort")
+    transfer.SetMessagePort(port)
+    if transfer.AsyncGetToString() then
+        event = Wait(6000, port)
+        if Type(event) <> "roUrlEvent" then
+            transfer.AsyncCancel()
+        else if event.GetResponseCode() = 200 then
+            result.snapshot = dfRead(event.GetString())
+        end if
+    end if
+    m.top.result = result
+end sub
+]]></script>
+</component>
