@@ -684,7 +684,7 @@ def pick_symbols(config, key, default):
 class Feeds:
     def __init__(self, config):
         self.config = config
-        self.last_tv_poll = 0.0
+        self.last_viewed = 0.0
         self.data = {}
         self.attempted = {}
         self.running = set()
@@ -712,12 +712,13 @@ class Feeds:
         data["serverTime"] = int(now.timestamp())
         return data
 
-    def mark_tv_poll(self):
+    def mark_viewed(self):
+        """Someone is looking at the dashboard, so keep the feeds that pause without a viewer going."""
         with self.lock:
-            idle = time.time() - self.last_tv_poll >= 120
-            self.last_tv_poll = time.time()
+            idle = time.time() - self.last_viewed >= 120
+            self.last_viewed = time.time()
         if idle:
-            self.wake.set()   # the TV just came back: fetch the paused feeds now, not in 15 seconds
+            self.wake.set()   # the viewer just came back: fetch the paused feeds now, not in 15 seconds
 
     def push_usage(self, cards):
         """AI usage sent by `ai_usage.py --push` from the PC you code on, when this relay runs elsewhere."""
@@ -775,9 +776,9 @@ class Feeds:
             self.data["walletConnected"] = "positions" in fetchers
             if "positions" not in fetchers:
                 self.data.pop("positions", None)
-        # Feeds the TV is not using are left alone: when nothing has polled in two
+        # Feeds nobody is looking at are left alone: when nothing has polled in two
         # minutes, only the cheap ones keep refreshing.
-        if now - self.last_tv_poll >= 120:
+        if now - self.last_viewed >= 120:
             for key in ("markets", "positions", "hn", "scores"):
                 seconds = fetchers.pop(key, (600, None))[0]
                 # Paused feeds age out like any other, so the TV's first poll after
@@ -930,8 +931,10 @@ def main():
             if not trusted(self.client_address[0], tv, host):
                 return self.refuse()
             if secrets.compare_digest(path.encode(), f"/panel/{token}".encode()):
-                if self.client_address[0] == tv:
-                    feeds.mark_tv_poll()
+                # A web dashboard on this same computer can ask to count as a viewer too (docs/live-panel.md).
+                local = query == "viewer=dashboard" and ipaddress.ip_address(self.client_address[0]).is_loopback
+                if local or self.client_address[0] == tv:
+                    feeds.mark_viewed()
                 return self.reply(json.dumps(feeds.result(), ensure_ascii=True).encode(), "application/json")
             prefix = f"/m/{token}/"
             if not secrets.compare_digest(path[:len(prefix)].encode(), prefix.encode()):

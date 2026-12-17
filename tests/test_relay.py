@@ -1,5 +1,5 @@
 """Check that feeds update independently and that the relay keeps strangers out. Uses no outside network."""
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 import io
 import json
 import os
@@ -11,7 +11,8 @@ import threading
 import time
 import unittest
 from unittest.mock import patch
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
+from urllib.request import urlopen
 
 from PIL import Image
 
@@ -218,3 +219,90 @@ class AccessTests(unittest.TestCase):
             os.utime(old, (week, week))
             panel_art.Thumbs(Path(tmp)).prune()
             self.assertEqual(list(Path(tmp).iterdir()), [new])
+
+
+class ViewerTests(unittest.TestCase):
+    """The real server, told that each request came from the address under test."""
+    TV, HOST, TOKEN = "192.0.2.20", "192.0.2.10", "ab" * 24
+
+    def setUp(self):
+        test, ready = self, threading.Event()
+        self.caller, self.feeds = "127.0.0.1", None
+
+        class Server(ThreadingHTTPServer):
+            def get_request(self):
+                connection, (_, port) = super().get_request()
+                return connection, (test.caller, port)
+
+            def serve_forever(self):
+                test.server = self
+                ready.set()
+                super().serve_forever(0.02)
+
+        def note(feeds):
+            self.feeds = feeds
+
+        settings = dict(LIVE_PANEL_HOST=self.HOST, LIVE_PANEL_BIND="127.0.0.1", ROKU_IP=self.TV, LIVE_PANEL_TOKEN=self.TOKEN, LIVE_PANEL_PORT="0")
+        self.music = {"QUEUES": {}, "RECENT": live_panel.dashboard_music.deque(), "LAST_MP3": [""]}
+        for patcher in (patch.dict(os.environ, settings, clear=True), patch.object(sys, "argv", ["live_panel.py", "--config", "missing.json"]),
+                        patch.object(live_panel, "ThreadingHTTPServer", Server), patch.object(live_panel.Feeds, "refresh", note),
+                        patch.object(live_panel.dashboard_music, "load"), patch.object(live_panel, "watch_power"),
+                        patch.object(live_panel, "print", create=True), patch.object(live_panel.polymarket_us, "load_session", return_value=None),
+                        patch.multiple(live_panel.dashboard_music, **self.music)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        relay = threading.Thread(target=live_panel.main, daemon=True)
+        relay.start()
+        self.assertTrue(ready.wait(5))
+        self.addCleanup(relay.join, 5)
+        self.addCleanup(self.server.shutdown)
+        while self.feeds is None:
+            time.sleep(0.01)
+
+    def ask(self, caller, query="", token=TOKEN, data=None):
+        """(status, whether it counted as a viewer)"""
+        self.caller, self.feeds.last_viewed = caller, 0.0
+        self.feeds.wake.clear()
+        url = f"http://127.0.0.1:{self.server.server_port}/panel/{token}{query}"
+        try:
+            with urlopen(url, data=data, timeout=5) as reply:
+                self.assertIn("serverTime", json.load(reply))
+                status = reply.status
+        except HTTPError as error:
+            error.close()
+            status = error.code
+        self.assertEqual(self.feeds.wake.is_set(), self.feeds.last_viewed > 0)
+        return status, self.feeds.last_viewed > 0
+
+    def test_without_the_opt_in_only_the_tv_counts(self):
+        self.assertEqual(self.ask(self.TV), (200, True))
+        for caller in ("127.0.0.1", self.HOST, "100.64.0.9"):
+            self.assertEqual(self.ask(caller), (200, False), caller)
+        self.assertEqual(self.ask("192.0.2.99"), (404, False))
+
+    def test_the_opt_in_counts_only_from_this_computer(self):
+        ask = "?viewer=dashboard"
+        self.assertEqual(self.ask("127.0.0.1", ask), (200, True))
+        for caller in (self.HOST, "100.64.0.9"):
+            self.assertEqual(self.ask(caller, ask), (200, False), caller)
+        self.assertEqual(self.ask("192.0.2.99", ask), (404, False))
+        self.assertEqual(self.ask("127.0.0.1", ask, token="cd" * 24), (404, False))
+        self.assertEqual(self.ask("127.0.0.1", ask, data=b"{}"), (404, False))   # nothing to write to
+        for other in ("?viewer=", "?viewer=tv", "?viewer=dashboard&more=1", "?dashboard"):
+            self.assertEqual(self.ask("127.0.0.1", other), (200, False), other)
+
+    def test_a_viewer_brings_the_paused_feeds_back_and_nothing_else(self):
+        started = []
+        with patch.object(live_panel.Feeds, "update", lambda _feeds, key, *_: started.append(key)):
+            self.ask("127.0.0.1")
+            self.feeds.refresh_once()
+            time.sleep(0.1)
+            paused = {"markets", "hn", "scores"}
+            self.assertTrue(started)
+            self.assertFalse(paused & set(started))
+            self.ask("127.0.0.1", "?viewer=dashboard")
+            self.feeds.refresh_once()
+            time.sleep(0.1)
+            self.assertLessEqual(paused, set(started))
+        self.assertEqual(self.music, {"QUEUES": {}, "RECENT": live_panel.dashboard_music.deque(), "LAST_MP3": [""]})
+        live_panel.watch_power.assert_not_called()

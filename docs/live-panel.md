@@ -61,7 +61,7 @@ A small relay on any always-on computer at home (a spare laptop is ideal) fetche
 | Hacker News | Front page | 10 min * |
 | Service status | Claude, OpenAI and GitHub status pages | 5 min |
 
-\* Paused while the TV isn't asking for data.
+\* Paused while the TV isn't asking for data, unless [a web dashboard](#show-the-same-feeds-on-a-web-page) is.
 
 Each feed updates on its own, so a slow or broken site doesn't hold up the others. If one stops working, its last numbers stay for a few refreshes and then disappear instead of passing for live ones. Cards that mix several news sources take an even share from each and put the newest stories first. Stock prices stop at the close; the time on the card is the last trade.
 
@@ -81,6 +81,21 @@ See [apps and location](../README.md#apps-and-location) and [dashboard music](..
 
 - **Reserve the addresses.** In your router, give the relay computer and the Roku fixed addresses. If either changes, the TV can't find the relay.
 - **Open one port, for one device.** Add a firewall rule for the relay's port (8769) that only allows the Roku's address, plus the Tailscale address of a PC that [sends AI usage](#ai-usage-when-the-relay-runs-on-another-machine). The relay also refuses anyone but the Roku, its own computer and your Tailscale network, and every request needs the token.
+
+### Show the same feeds on a web page
+
+Optional. A web app of your own can show the relay's feeds too, by reading `/panel/<YOUR_TOKEN>` from its server. Normally the feeds marked \* above pause two minutes after the TV stops asking, then drop out of the reply. To keep them going while someone has your page open, ask like this at least once a minute:
+
+```
+GET http://127.0.0.1:8769/panel/<YOUR_TOKEN>?viewer=dashboard
+```
+
+- **It only counts from the relay's own computer, through `127.0.0.1`.** From anywhere else, including that computer's own network or Tailscale address, you get the normal reply and the feeds still pause. So run the web app on the relay computer and point it at the local address.
+- **The relay has to listen there.** Set `LIVE_PANEL_BIND=0.0.0.0` in its `.env`. Without it, the relay only answers on `LIVE_PANEL_HOST`. Keep the firewall rule above.
+- **Only ask while the page is open,** so the feeds can rest when nobody is looking.
+- It only keeps those feeds fresh. The reply is the same, and the TV, the music and its order aren't touched.
+
+**Keep the token on the server.** It also opens the pictures, video and music, and lets that computer send AI usage, so never put it in the page itself. The reply includes your bets, balance and AI spending, so put the page behind a sign-in.
 
 ### The skyline video
 
