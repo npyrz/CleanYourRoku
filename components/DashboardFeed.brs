@@ -1,14 +1,19 @@
 ' Reads a reply from your own dashboard feed (docs/dashboard-feed.md). Returns only what the
 ' dashboard draws, checked and trimmed, or invalid if any part of it is missing or not as described.
-' The arrangement is the exception: a wrong one counts as none, and the to-dos and agents still show.
+' The arrangement and the assistants are the exception: a wrong one counts as none, and the to-dos
+' and agents still show.
 function dfRead(body as String) as Dynamic
     if body = "" or Len(body) > 65536 then return invalid
     reply = ParseJson(body)
     if Type(reply) <> "roAssociativeArray" then return invalid
     todos = reply.todos
     agents = reply.agents
-    layout = dfLayout(reply.layout)
-    if todos = invalid and agents = invalid and layout <> invalid then return { layout: layout }
+    out = { layout: dfLayout(reply.layout) }
+    for each who in ["duet", "dot"]
+        sent = dfSent(reply[who])
+        if sent <> invalid then out[who] = sent
+    end for
+    if todos = invalid and agents = invalid and out.layout <> invalid then return out
     if Type(todos) <> "roAssociativeArray" or Type(agents) <> "roAssociativeArray" then return invalid
     if Type(todos.items) <> "roArray" then return invalid
     for each count in [todos.open, todos.done, agents.connected, agents.working, agents.waiting]
@@ -16,15 +21,36 @@ function dfRead(body as String) as Dynamic
     end for
     items = []
     for each item in todos.items
-        if Type(item) <> "roString" and Type(item) <> "String" then return invalid
-        text = Left(item, 200).Replace(Chr(13), " ").Replace(Chr(10), " ").Replace(Chr(9), " ").Trim()
+        text = dfText(item)
+        if text = invalid then return invalid
         if text <> "" and items.Count() < 8 then items.Push(text)
     end for
-    return {
-        layout: layout,
-        todos: { open: dfCap(todos.open), done: dfCap(todos.done), items: items },
-        agents: { connected: dfCap(agents.connected), working: dfCap(agents.working), waiting: dfCap(agents.waiting) }
-    }
+    out.todos = { open: dfCap(todos.open), done: dfCap(todos.done), items: items }
+    out.agents = { connected: dfCap(agents.connected), working: dfCap(agents.working), waiting: dfCap(agents.waiting) }
+    return out
+end function
+
+' What one assistant sent you, or invalid.
+function dfSent(v as Dynamic) as Dynamic
+    if Type(v) <> "roAssociativeArray" then return invalid
+    if Type(v.items) <> "roArray" then return invalid
+    if not dfIsCount(v.waiting) then return invalid
+    items = []
+    for each item in v.items
+        if Type(item) <> "roAssociativeArray" then return invalid
+        text = dfText(item.text)
+        note = dfText(item.note)
+        if text = invalid or note = invalid then return invalid
+        if Type(item.waiting) <> "roBoolean" and Type(item.waiting) <> "Boolean" then return invalid
+        if text <> "" and items.Count() < 8 then items.Push({ text: text, note: note, waiting: item.waiting })
+    end for
+    return { waiting: dfCap(v.waiting), items: items }
+end function
+
+' One line of plain text, or invalid if it isn't text.
+function dfText(v as Dynamic) as Dynamic
+    if Type(v) <> "roString" and Type(v) <> "String" then return invalid
+    return Left(v, 200).Replace(Chr(13), " ").Replace(Chr(10), " ").Replace(Chr(9), " ").Trim()
 end function
 
 ' Which widget goes in each box when the feed doesn't say: the order of dbLayout() in Dashboard.xml.
@@ -37,7 +63,7 @@ function dfLayout(v as Dynamic) as Dynamic
     if Type(v) <> "roArray" then return invalid
     if v.Count() <> 7 then return invalid
     unused = dfUsualLayout()
-    unused.Append(["news", "tech"])
+    unused.Append(["news", "tech", "duet", "dot"])
     layout = []
     for each name in v
         if Type(name) <> "roString" and Type(name) <> "String" then return invalid

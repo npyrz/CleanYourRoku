@@ -5,6 +5,8 @@ Optional. Point the dashboard at a web address of your own, and its two news car
 - **Today:** how many to-dos are open and done, and the first few open ones
 - **Agents:** how many AI agents are waiting for you and how many are working
 
+It can also fill [a card each for Claude Duet and Dot](#claude-duet-and-dot), with what those two assistants sent you.
+
 The same address can also [choose what goes where](#choose-what-goes-where): which widget sits in which box of the dashboard, and which ones you leave out.
 
 Anything that can answer a web request with a little JSON will do: a to-do app, a home server, a script.
@@ -58,12 +60,39 @@ The TV sends `GET` to your address, with `Accept: application/json` and, if you 
 | `agents.connected` | How many of your computers are reporting in. At 0, the card says "No computers connected" and leaves out the other two numbers |
 | `agents.working`, `agents.waiting` | Agents busy now, and agents waiting for your answer |
 
-- Every field is required. Counts are whole numbers, zero or more; the TV shows at most 999. Extra fields are ignored.
+- Every field in the table is required, unless you [leave out both cards](#choose-what-goes-where). Counts are whole numbers, zero or more; the TV shows at most 999. Extra fields are ignored.
 - The card fits five to eight to-dos, two lines each at most, then "+ 3 more".
 - Keep the reply under 64 KB and answer within 6 seconds.
 - Answer directly rather than with a redirect.
 - Send only what may be seen on a TV in your living room. Leave out messages, IDs and anything private.
 - If you don't have current numbers, answer with an error such as 503 instead of old ones. The TV can't tell how old they are.
+
+## Claude Duet and Dot
+
+Also optional, and new in version 1.1.24. If an app of yours takes messages from [Claude Duet](https://claude.ai) or ChatGPT's Dot, each can have a card that lists what it sent you. Add `duet`, `dot` or both to the reply, next to `todos` and `agents`:
+
+```json
+"duet": {
+  "waiting": 1,
+  "items": [
+    { "text": "sample suggestion", "note": "Waiting for you", "waiting": true },
+    { "text": "sample task", "note": "On today's list", "waiting": false }
+  ]
+}
+```
+
+| Field | What it is |
+|---|---|
+| `waiting` | How many are waiting for you. It's the number at the top of the card |
+| `items[].text` | What it sent, as plain text. Two lines at most |
+| `items[].note` | A few words below it in gray, such as where it is now. Can be empty |
+| `items[].waiting` | `true` gives the line an orange dot, `false` a blue one |
+
+- **Neither card has a box of its own,** so you only see them if you [give them one](#choose-what-goes-where): `duet` or `dot`.
+- Put what's waiting first. Depending on the box, two to six lines fit, and the TV never reads past the eighth.
+- An empty list is fine: the card says "Nothing right now".
+- If one of the two is missing or wrong, only that card says "Nothing from your feed". The rest of your reply still counts.
+- These assistants write about your day. Send only what may be seen on a TV in your living room.
 
 ## Choose what goes where
 
@@ -95,6 +124,7 @@ That is the usual arrangement, and what you get without a `layout`. It's always 
 | `ai` | AI usage |
 | `scores` | Scores |
 | `today`, `agents` | The two cards above, or news while there's nothing to show |
+| `duet`, `dot` | What [Claude Duet or Dot](#claude-duet-and-dot) sent you. From version 1.1.24 |
 | `stocks` | Stocks and crypto, taking turns |
 | `bets` | Your Polymarket bets and the live odds, taking turns |
 | `news` | Market, local and top stories |
@@ -102,17 +132,17 @@ That is the usual arrangement, and what you get without a `layout`. It's always 
 | `""` | Nothing |
 
 - Any widget fits any box, and draws itself to suit. A smaller box shows fewer rows.
-- Use each name once. If the list is wrong in any way, the TV ignores it, shows the usual arrangement, and still shows your to-dos and agents.
+- Use each name once. If the list is wrong in any way, the TV ignores it, shows the usual arrangement, and still shows your to-dos and agents. A name the app doesn't know yet counts as wrong, so update the app before you send a new one.
 - The TV remembers the last arrangement, so it stays when your feed is off.
 - **The boxes themselves can't move.** Their frosted glass is part of the skyline video. For the same reason an empty box is still a blank pane of glass while the video plays. Over the still photo it disappears.
-- **To hide the two cards and keep your arrangement,** answer 200 with only a `layout`. The news comes back in their place right away.
+- **You can leave out `todos` and `agents`,** but only both together, and only with a `layout` in the reply. If one of the two cards still has a box, it shows news.
 
 ## When it doesn't answer
 
-The TV asks every 20 seconds while the dashboard is open, and not at all otherwise. After one bad reply it keeps the cards and tries again 5 seconds later. After two in a row it goes back to the news, within about 40 seconds, and it keeps trying. A bad reply is a timeout, any status but 200, or anything that doesn't match the description above.
+The TV asks every 20 seconds while the dashboard is open, and not at all otherwise. After one bad reply it keeps the cards and tries again 5 seconds later. After two in a row it goes back to the news, within about 40 seconds, and it keeps trying. A bad reply is a timeout, any status but 200, or anything that doesn't match the description above. The Duet and Dot cards stay where they are and say "Nothing from your feed" until it's back.
 
-**Want an on/off switch?** Put it in the app behind your feed. While it's off, answer with an error such as 503, or with [only a `layout`](#choose-what-goes-where), and the TV shows the news instead. Turn it back on and the cards return. Either way takes about half a minute, with nothing to rebuild or install.
+**Want an on/off switch?** Put it in the app behind your feed. While it's off, answer with an error such as 503, and the TV shows the news instead. Turn it back on and the cards return. Either way takes about half a minute, with nothing to rebuild or install. To take off just some cards, send a `layout` without them.
 
 **Only seeing news?** Try the `curl` command above from another device on the same network. `401` means the key is wrong, or the feed only answers the TV's own address. If the reply looks right there, compare each field with the table: one missing or misspelled field turns down the whole reply.
 
-**What's been tested:** the cards on one onn. Roku TV (Roku OS 16), with a feed over `http` on the home network. Every fallback above, and every widget in every size of box, was tried in a Roku simulator with made-up data, not on the TV. `https` hasn't been tried on a real Roku.
+**What's been tested:** Today and Agents on one onn. Roku TV (Roku OS 16), with a feed over `http` on the home network. The Duet and Dot cards have only been in the simulator so far. Every fallback above, and every widget in every size of box, was tried in a Roku simulator with made-up data, not on the TV. `https` hasn't been tried on a real Roku.
