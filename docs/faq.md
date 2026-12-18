@@ -49,7 +49,7 @@ If the *install page* (`http://<ROKU_IP>`) rejects you instead, that's usually a
 
 **Back returns to the launcher.** When you open an app from CleanYourRoku and press Back inside it, you land on the launcher again. That is how it went on the streaming player this was first built on. On an onn. Roku TV with Roku OS 16, leaving an app went to Roku's home instead, so there you open the launcher again.
 
-**Home always goes to Roku's home.** The Home button on your remote belongs to Roku, and a sideloaded app can't change where it goes.
+**Home always goes to Roku's home.** The Home button on your remote belongs to Roku, and a sideloaded app can't change where it goes. If you run the [relay](live-panel.md), it can follow Home and open the launcher a second later: see [Open CleanYourRoku when you press Home](live-panel.md#open-cleanyourroku-when-you-press-home).
 
 **Getting back to the launcher from Roku's home:**
 
