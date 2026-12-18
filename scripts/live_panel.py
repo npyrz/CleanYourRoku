@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 import html
+from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
 import json
@@ -834,53 +835,143 @@ def trusted(address, *also):
     return address in also or ip.is_loopback or ip in TAILSCALE
 
 
-def watch_power(tv, sleep=time.sleep, clock=time.monotonic):
-    """Open our installed channel once per wake, only on Roku Home."""
+# What a Roku reports while it is off, or on with the screen dark.
+ASLEEP = ("PowerOff", "Ready", "Headless", "DisplayOff", "Standby")
+
+
+def roku_screen(screen):
+    """"home" on Roku's home, "wait" while something sits on top of it, "roku" on Roku's other screens, else the app's id."""
+    app = screen.find("app")
+    # The display can report PowerOn while the wake screen is still visible.
+    if app is None or (app.get("id") == "native-ui" and app.get("ui-location") == "27536"):
+        return "wait"
+    if app.get("id") is None:
+        # "<app>Roku</app>": on an onn. Roku TV, for most of a second after Home is pressed in an app, before
+        # Roku Home draws. Opening an app from the launcher went straight from one app to the other.
+        return "home" if (app.text or "").strip() == "Roku" else "wait"
+    if not (app.get("type") == "home" or app.get("id") in ("Roku", "native-ui")):
+        return app.get("id") or "?"
+    if app.get("ui-location", "home") != "home":
+        return "roku"
+    # Opening the launcher would cut off the screensaver. (Roku lists a voice-adapter for a second or
+    # two every time Home appears, so that one is no reason to wait.)
+    if screen.find("screensaver") is not None:
+        return "wait"
+    return "home"
+
+
+class HomeWatch:
+    """Decides when to open the launcher. Roku keeps the Home button to itself, so the relay can only follow it.
+
+    With always set, every arrival on Roku's home opens the launcher, unless Home is pressed again
+    within TWICE seconds of the launcher appearing: then Roku's home stays until something else is opened.
+    Without it, only a TV that has just woken up to Roku's home gets the launcher.
+    """
+    WAKE_WINDOW, STARTING, TWICE, SILENCE = 25, 8, 10, 30
+
+    def __init__(self, always, now):
+        self.always = always
+        self.woke = False         # standby, or a long silence, has been seen
+        self.wake_until = None
+        self.last_seen = now
+        self.opened_at = None     # when the relay asked for the launcher
+        self.shown_at = None      # when it then appeared
+        self.stay = False         # the person chose Roku's home
+
+    def opened(self, now):
+        self.opened_at, self.shown_at = now, None
+
+    def step(self, mode, screen, now):
+        """mode is None when the TV didn't answer, screen when it wasn't asked or didn't answer. True: open the launcher."""
+        if mode is None:
+            # Deep sleep can turn off networking. Ignore brief Wi-Fi glitches.
+            if now - self.last_seen >= self.SILENCE:
+                self.woke = True
+            return False
+        self.last_seen = now
+        if mode in ASLEEP:
+            self.woke, self.wake_until, self.stay, self.opened_at, self.shown_at = True, None, False, None, None
+            return False
+        if mode != "PowerOn":
+            return False
+        if self.woke:
+            self.woke, self.wake_until = False, now + self.WAKE_WINDOW
+        if screen is None:
+            return False
+        where = roku_screen(screen)
+        if where == "wait":
+            return False
+        if where != "home":
+            self.wake_until = None
+            if where == "dev" and self.opened_at is not None and self.shown_at is None:
+                self.shown_at = now
+            elif where != "roku":
+                self.opened_at = self.shown_at = None
+            if where != "roku":
+                self.stay = False
+            return False
+        if self.stay:
+            return False
+        if self.opened_at is not None:
+            if self.shown_at is None:
+                if now - self.opened_at < self.STARTING:
+                    return False
+                print("The launcher didn't open; leaving Roku's home until another app opens", flush=True)
+                self.stay, self.opened_at = True, None
+                return False
+            if now - self.shown_at < self.TWICE:
+                self.stay, self.opened_at, self.shown_at = True, None, None
+                return False
+        if not self.always and (self.wake_until is None or now >= self.wake_until):
+            return False
+        self.wake_until = None
+        return True
+
+
+def watch_home(tv, always, sleep=time.sleep, clock=time.monotonic):
+    """Open our installed channel on Roku's home: every time with always, otherwise once per wake."""
     base = f"http://{tv}:8060/"
     def query(path):
         with urlopen(base + "query/" + path, timeout=2) as response:
             return ElementTree.fromstring(response.read(65536))
 
-    pending = False
-    deadline = None
-    last_seen = clock()
-    while True:
-        sleep(2)
+    # This TV often drops a request, sometimes halfway through its answer.
+    failed = (OSError, ValueError, HTTPException, ElementTree.ParseError)
+    def ask(path):
         try:
-            mode = query("device-info").findtext("power-mode")
-        except (OSError, ValueError, ElementTree.ParseError):
-            # Deep sleep can turn off networking. Ignore brief Wi-Fi glitches.
-            if clock() - last_seen >= 30:
-                pending = True
-            continue
-        last_seen = clock()
-        if mode in ("PowerOff", "Ready", "Headless", "DisplayOff", "Standby"):
-            pending, deadline = True, None
-            continue
-        if mode != "PowerOn":
-            continue
-        if pending:
-            pending, deadline = False, last_seen + 25
-        if deadline is None or last_seen >= deadline:
-            continue
-        try:
-            screen = query("active-app")
-            app = screen.find("app")
-            # The display can report PowerOn while the wake screen is still visible.
-            if app is None or (app.get("id") == "native-ui" and app.get("ui-location") == "27536"):
-                continue
-            if screen.find("screensaver") is not None or not (
-                app.get("id") == "Roku" or
-                (app.get("type") == "home" and app.get("ui-location", "home") == "home")
-            ):
-                deadline = None
-                continue
-            with urlopen(base + "launch/dev", data=b"", timeout=3):
-                deadline = None
-                print("Opened launcher after wake", flush=True)
-        except (OSError, ValueError, ElementTree.ParseError):
-            continue
+            return query(path)
+        except failed:
+            return None
 
+    def power():
+        info = ask("device-info")
+        return None if info is None else info.findtext("power-mode")
+
+    watch = HomeWatch(always, clock())
+    while True:
+        if not always:
+            sleep(2)
+            mode = power()
+            screen = ask("active-app") if mode == "PowerOn" else None
+        else:
+            # Roku's home stays on screen until the launcher replaces it, so look twice a second, and ask
+            # about power only when it matters: a TV that's off still reports Roku's home.
+            sleep(0.5)
+            screen = ask("active-app")
+            if screen is None or roku_screen(screen) != "home":
+                mode = None if screen is None else "PowerOn"
+            else:
+                mode = power()
+                # A second look, so a home screen passed on the way into an app doesn't count.
+                screen = ask("active-app") if mode == "PowerOn" else screen
+        if not watch.step(mode, screen, clock()):
+            continue
+        watch.opened(clock())
+        try:
+            with urlopen(base + "launch/dev", data=b"", timeout=3):
+                print("Opened launcher on Roku Home" if always else "Opened launcher after wake", flush=True)
+        except failed as exc:
+            print(f"Couldn't open the launcher: {type(exc).__name__}", flush=True)
 
 
 def main():
@@ -1056,8 +1147,9 @@ def main():
             time.sleep(4)
     with server:
         threading.Thread(target=dashboard_music.load, daemon=True).start()
-        if env("ROKU_LAUNCH_ON_WAKE") == "1":
-            threading.Thread(target=watch_power, args=(tv,), daemon=True).start()
+        always = env("ROKU_LAUNCH_ON_HOME") == "1"
+        if always or env("ROKU_LAUNCH_ON_WAKE") == "1":
+            threading.Thread(target=watch_home, args=(tv, always), daemon=True).start()
         threading.Thread(target=feeds.refresh, daemon=True).start()
         print("Roku live panel is ready", flush=True)
         server.serve_forever()
