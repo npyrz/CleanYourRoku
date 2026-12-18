@@ -313,7 +313,7 @@ class ViewerTests(unittest.TestCase):
 HOME_APP = '<app id="562859" type="home" version="26.40.12" ui-location="home">Roku Dynamic Menu</app>'
 SCREENS = {
     "home": HOME_APP,
-    "between": "<app>Roku</app>",   # for a second while leaving an app
+    "between": "<app>Roku</app>",   # after Home is pressed in an app, before Roku Home draws
     "screensaver": HOME_APP + '<screensaver id="1001" type="ssvr" version="1.0.0">A Screensaver</screensaver>',
     "voice": HOME_APP + '<voice-adapter id="173735" type="vadp" version="9.4.6">Roku Ecosystem</voice-adapter>',
     "launcher": '<app id="dev" type="appl" version="1.1.24" ui-location="dev">CleanYourRoku</app>',
@@ -363,8 +363,7 @@ class HomeWatchTests(unittest.TestCase):
     def test_home_from_any_app_opens_the_launcher(self):
         self.open_and_show()
         self.assertFalse(self.see("app"))
-        self.assertFalse(self.see("between"))
-        self.arrive_home()
+        self.assertTrue(self.see("between"))   # before Roku Home has even drawn
 
     def test_home_twice_stays_on_roku_home_until_something_else_opens(self):
         self.open_and_show()
@@ -383,7 +382,7 @@ class HomeWatchTests(unittest.TestCase):
         self.assertTrue(self.see("home", after=30))
 
     def test_the_screensaver_and_the_wake_screen_are_left_alone(self):
-        for name in ("screensaver", "waking", "nothing", "between", None):
+        for name in ("screensaver", "waking", "nothing", None):
             self.assertFalse(self.see(name), name)
         self.assertTrue(self.see("voice"))   # listed every time Home appears
 
@@ -479,3 +478,7 @@ class WatchHomeTests(unittest.TestCase):
 
     def test_a_home_screen_passed_on_the_way_into_an_app_is_ignored(self):
         self.assertEqual(self.watch(["launcher", "home", "app"], 6), [])
+        self.assertEqual(self.watch(["launcher", "between", "app"], 6), [])
+
+    def test_home_pressed_in_an_app_opens_the_launcher_before_roku_home_draws(self):
+        self.assertEqual(self.watch(["app", "between", "between", "home"], 3), ["/launch/dev"])

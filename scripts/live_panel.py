@@ -846,7 +846,9 @@ def roku_screen(screen):
     if app is None or (app.get("id") == "native-ui" and app.get("ui-location") == "27536"):
         return "wait"
     if app.get("id") is None:
-        return "wait"   # "<app>Roku</app>", for a second while one app gives way to another
+        # "<app>Roku</app>": on an onn. Roku TV, for most of a second after Home is pressed in an app, before
+        # Roku Home draws. Opening an app from the launcher went straight from one app to the other.
+        return "home" if (app.text or "").strip() == "Roku" else "wait"
     if not (app.get("type") == "home" or app.get("id") in ("Roku", "native-ui")):
         return app.get("id") or "?"
     if app.get("ui-location", "home") != "home":
