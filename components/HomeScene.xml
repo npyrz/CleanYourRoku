@@ -3,6 +3,8 @@
 <interface>
     <field id="launchArgs" type="assocarray" onChange="crOnLaunchArgs" />
 </interface>
+<customization suspendhandler="customSuspend" />
+<customization resumehandler="customResume" />
 <script type="text/brightscript" uri="pkg:/components/Theme.brs" />
 <script type="text/brightscript" uri="pkg:/components/LivePanel.brs" />
 <script type="text/brightscript"><![CDATA[
@@ -2948,6 +2950,22 @@ function crWeatherWord(kind as String) as String
 end function
 
 ' Test hook (ECP): /launch/dev?weather=snow&day=0 previews a scene, /launch/dev?open=dash opens the dashboard.
+' Instant Resume: Roku keeps the launcher in memory when Home is pressed, so it comes back at once,
+' without the splash, when the relay or the remote opens it again.
+sub customSuspend(args as Dynamic)
+    print "CLEANYOURROKU SUSPENDED"
+    if m.skyStart <> invalid then m.skyStart.control = "stop"
+    if m.skyVideo <> invalid then m.skyVideo.control = "stop"
+end sub
+
+sub customResume(args as Dynamic)
+    print "CLEANYOURROKU RESUMED"
+    m.skyWant = "-"   ' no loop has this name, so crSky starts the background again
+    crSky()
+    if Type(args) = "roAssociativeArray" and Type(args.launchParams) = "roAssociativeArray" then m.top.launchArgs = args.launchParams
+    m.top.signalBeacon("AppResumeComplete")
+end sub
+
 sub crOnLaunchArgs()
     args = m.top.launchArgs
     if Type(args) <> "roAssociativeArray" then return
