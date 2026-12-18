@@ -347,8 +347,6 @@ class HomeWatchTests(unittest.TestCase):
         return opens
 
     def arrive_home(self):
-        """Roku's home has to show twice before the launcher opens."""
-        self.assertFalse(self.see("home"))
         self.assertTrue(self.see("home"))
 
     def open_and_show(self):
@@ -360,19 +358,13 @@ class HomeWatchTests(unittest.TestCase):
         self.assertFalse(self.see("launcher"))
         self.arrive_home()
         self.assertFalse(self.see("launcher"))
-        self.assertFalse(self.see("home", after=60))
-        self.assertTrue(self.see("home"))
+        self.assertTrue(self.see("home", after=60))
 
     def test_home_from_any_app_opens_the_launcher(self):
         self.open_and_show()
         self.assertFalse(self.see("app"))
         self.assertFalse(self.see("between"))
         self.arrive_home()
-
-    def test_screens_passed_on_the_way_into_an_app_are_ignored(self):
-        self.open_and_show()
-        for name in ("home", "app", "between", "app", "home", "launcher", "between", "home", "app"):
-            self.assertFalse(self.see(name, after=20), name)
 
     def test_home_twice_stays_on_roku_home_until_something_else_opens(self):
         self.open_and_show()
@@ -388,13 +380,12 @@ class HomeWatchTests(unittest.TestCase):
         self.open_and_show()
         self.assertFalse(self.see("home", after=2))
         self.assertFalse(self.see("launcher", after=30))
-        self.assertFalse(self.see("home", after=30))
-        self.assertTrue(self.see("home"))
+        self.assertTrue(self.see("home", after=30))
 
-    def test_the_screensaver_and_voice_search_are_left_alone(self):
-        for name in ("screensaver", "voice", "waking", "nothing", "between", None):
+    def test_the_screensaver_and_the_wake_screen_are_left_alone(self):
+        for name in ("screensaver", "waking", "nothing", "between", None):
             self.assertFalse(self.see(name), name)
-        self.arrive_home()
+        self.assertTrue(self.see("voice"))   # listed every time Home appears
 
     def test_nothing_opens_while_the_tv_is_off_or_out_of_reach(self):
         self.assertFalse(self.see("home", mode="DisplayOff"))
@@ -418,7 +409,6 @@ class HomeWatchTests(unittest.TestCase):
     def test_without_every_press_only_a_wake_opens_it(self):
         self.watch = live_panel.HomeWatch(False, self.now)
         self.assertFalse(self.see("home"))
-        self.assertFalse(self.see("home"))
         self.assertFalse(self.see("home", mode="DisplayOff"))
         self.assertFalse(self.see("waking"))
         self.arrive_home()
@@ -428,15 +418,18 @@ class HomeWatchTests(unittest.TestCase):
         self.assertFalse(self.see(None, mode=None, after=40))
         self.assertFalse(self.see("app"))   # woke to something else
         self.assertFalse(self.see("home"))
-        self.assertFalse(self.see("home"))
 
 
 class FakeRoku(BaseHTTPRequestHandler):
-    """Answers like a TV on Roku's home, cuts its first answer short, and notes each launch."""
+    """Shows the screens in server.screens one request at a time, the last one for good, can cut an answer
+    short, and notes each launch."""
 
     def do_GET(self):
-        body = (b"<device-info><power-mode>PowerOn</power-mode></device-info>" if self.path == "/query/device-info"
-                else f"<active-app>{SCREENS[self.server.screen]}</active-app>".encode())
+        if self.path == "/query/device-info":
+            body = b"<device-info><power-mode>PowerOn</power-mode></device-info>"
+        else:
+            name = self.server.screens.pop(0) if len(self.server.screens) > 1 else self.server.screens[0]
+            body = f"<active-app>{SCREENS[name]}</active-app>".encode()
         self.send_response(200)
         if self.server.cut_short:   # a chunk that never ends
             self.send_header("Transfer-Encoding", "chunked")
@@ -451,7 +444,7 @@ class FakeRoku(BaseHTTPRequestHandler):
 
     def do_POST(self):
         self.server.launches.append(self.path)
-        self.server.screen = "launcher"
+        self.server.screens = ["launcher"]
         self.send_response(200)
         self.send_header("Content-Length", "0")
         self.end_headers()
@@ -461,16 +454,17 @@ class FakeRoku(BaseHTTPRequestHandler):
 
 
 class WatchHomeTests(unittest.TestCase):
-    def test_it_opens_the_launcher_through_the_tv_after_a_broken_answer(self):
+    def watch(self, screens, rounds, cut_short=False):
+        """The launches the relay asked the fake TV for."""
         tv = HTTPServer(("127.0.0.1", 0), FakeRoku)
-        tv.screen, tv.launches, tv.cut_short = "home", [], True
+        tv.screens, tv.launches, tv.cut_short = list(screens), [], cut_short
         threading.Thread(target=tv.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
         self.addCleanup(tv.server_close)
         self.addCleanup(tv.shutdown)
-        rounds = iter(range(5))
+        left = iter(range(rounds))
 
         def sleep(_seconds):
-            if next(rounds, None) is None:
+            if next(left, None) is None:
                 raise StopIteration
 
         real = live_panel.urlopen
@@ -478,4 +472,10 @@ class WatchHomeTests(unittest.TestCase):
                 patch.object(live_panel, "print", create=True), self.assertRaises(StopIteration):
             live_panel.watch_home("192.0.2.20", True, sleep=sleep)
         self.assertFalse(tv.cut_short)
-        self.assertEqual(tv.launches, ["/launch/dev"])
+        return tv.launches
+
+    def test_it_opens_the_launcher_through_the_tv_after_a_broken_answer(self):
+        self.assertEqual(self.watch(["home"], 3, cut_short=True), ["/launch/dev"])
+
+    def test_a_home_screen_passed_on_the_way_into_an_app_is_ignored(self):
+        self.assertEqual(self.watch(["launcher", "home", "app"], 6), [])

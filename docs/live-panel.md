@@ -209,8 +209,8 @@ The relay checks the TV's power every two seconds. After standby or at least 30 
 
 Roku keeps the remote's Home button to itself: no app can change where it goes. The relay can follow it instead. Set `ROKU_LAUNCH_ON_HOME=1` in the relay computer's `.env` and restart the relay, with the same two conditions as above. It replaces `ROKU_LAUNCH_ON_WAKE`, so you don't need both.
 
-The relay checks the TV every second. Whenever Roku Home is on screen, it opens the launcher. That covers Home from the launcher or any other app, Back out of an app on a Roku TV, and turning the TV on. Roku Home shows for a second or two first.
+The relay checks the TV twice a second. Whenever Roku Home is on screen, it looks once more and opens the launcher. That covers Home from the launcher or any other app, Back out of an app on a Roku TV, and turning the TV on. Roku Home shows for a second or two first.
 
 - **To stay on Roku Home** for Settings or Search, press Home again within 10 seconds of the launcher appearing. Roku Home then stays, Settings included, until you open an app or turn the TV off.
-- **It waits** while the screensaver or a voice search is on screen, and while the TV is off.
+- **It waits** while the screensaver is on screen, and while the TV is off.
 - **If the launcher doesn't open**, for example because it was deleted, the relay tries once and then leaves Roku Home alone until you open an app.
