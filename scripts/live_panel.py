@@ -915,7 +915,7 @@ class HomeWatch:
                 self.tries = 0
             if where == "dev" and self.opened_at is not None and self.shown_at is None:
                 self.shown_at = now
-            elif where != "roku":
+            elif where not in ("roku", "dev"):
                 self.opened_at = self.shown_at = None
             if where != "roku":
                 self.stay = False

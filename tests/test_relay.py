@@ -352,7 +352,8 @@ class HomeWatchTests(unittest.TestCase):
     def open_and_show(self):
         self.arrive_home()
         self.assertFalse(self.see("home"))   # still starting
-        self.assertFalse(self.see("launcher"))
+        for _ in range(4):
+            self.assertFalse(self.see("launcher"))
 
     def test_home_from_the_launcher_opens_it_again(self):
         self.assertFalse(self.see("launcher"))
