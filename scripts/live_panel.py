@@ -23,6 +23,7 @@ import subprocess
 import sys
 import threading
 import time
+from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree
@@ -867,7 +868,8 @@ class HomeWatch:
     within TWICE seconds of the launcher appearing: then Roku's home stays until something else is opened.
     Without it, only a TV that has just woken up to Roku's home gets the launcher.
     """
-    WAKE_WINDOW, STARTING, TWICE, SILENCE = 25, 8, 10, 30
+    WAKE_WINDOW, STARTING, TWICE, SILENCE = 25, 4, 10, 30
+    TRIES = 3
 
     def __init__(self, always, now):
         self.always = always
@@ -876,10 +878,16 @@ class HomeWatch:
         self.last_seen = now
         self.opened_at = None     # when the relay asked for the launcher
         self.shown_at = None      # when it then appeared
+        self.tries = 0            # requests since it last appeared
         self.stay = False         # the person chose Roku's home
 
     def opened(self, now):
         self.opened_at, self.shown_at = now, None
+        self.tries += 1
+
+    def refused(self, now):
+        """The TV turned the request down, as it can while it puts an app away. Ask again in half a second."""
+        self.opened_at = now - self.STARTING + 0.5
 
     def step(self, mode, screen, now):
         """mode is None when the TV didn't answer, screen when it wasn't asked or didn't answer. True: open the launcher."""
@@ -890,7 +898,7 @@ class HomeWatch:
             return False
         self.last_seen = now
         if mode in ASLEEP:
-            self.woke, self.wake_until, self.stay, self.opened_at, self.shown_at = True, None, False, None, None
+            self.woke, self.wake_until, self.stay, self.opened_at, self.shown_at, self.tries = True, None, False, None, None, 0
             return False
         if mode != "PowerOn":
             return False
@@ -903,6 +911,8 @@ class HomeWatch:
             return False
         if where != "home":
             self.wake_until = None
+            if where != "roku":
+                self.tries = 0
             if where == "dev" and self.opened_at is not None and self.shown_at is None:
                 self.shown_at = now
             elif where != "roku":
@@ -916,6 +926,8 @@ class HomeWatch:
             if self.shown_at is None:
                 if now - self.opened_at < self.STARTING:
                     return False
+                if self.tries < self.TRIES:
+                    return True
                 print("The launcher didn't open; leaving Roku's home until another app opens", flush=True)
                 self.stay, self.opened_at = True, None
                 return False
@@ -948,15 +960,16 @@ def watch_home(tv, always, sleep=time.sleep, clock=time.monotonic):
         return None if info is None else info.findtext("power-mode")
 
     watch = HomeWatch(always, clock())
+    pause = 1
     while True:
         if not always:
             sleep(2)
             mode = power()
             screen = ask("active-app") if mode == "PowerOn" else None
         else:
-            # Roku's home stays on screen until the launcher replaces it, so look twice a second, and ask
-            # about power only when it matters: a TV that's off still reports Roku's home.
-            sleep(0.5)
+            # Roku's home stays on screen until the launcher replaces it, so look often. The TV answers in
+            # about 30 ms. Ask about power only when it matters: a TV that's off still reports Roku's home.
+            sleep(pause)
             screen = ask("active-app")
             if screen is None or roku_screen(screen) != "home":
                 mode = None if screen is None else "PowerOn"
@@ -964,6 +977,7 @@ def watch_home(tv, always, sleep=time.sleep, clock=time.monotonic):
                 mode = power()
                 # A second look, so a home screen passed on the way into an app doesn't count.
                 screen = ask("active-app") if mode == "PowerOn" else screen
+            pause = 0.1 if mode == "PowerOn" else 1
         if not watch.step(mode, screen, clock()):
             continue
         watch.opened(clock())
@@ -971,6 +985,8 @@ def watch_home(tv, always, sleep=time.sleep, clock=time.monotonic):
             with urlopen(base + "launch/dev", data=b"", timeout=3):
                 print("Opened launcher on Roku Home" if always else "Opened launcher after wake", flush=True)
         except failed as exc:
+            if isinstance(exc, HTTPError):
+                watch.refused(clock())
             print(f"Couldn't open the launcher: {type(exc).__name__}", flush=True)
 
 
