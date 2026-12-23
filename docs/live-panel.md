@@ -211,6 +211,6 @@ Roku keeps the remote's Home button to itself: no app can change where it goes. 
 
 The relay checks the TV several times a second. Whenever Roku Home is on screen, it looks once more and opens the launcher. That covers Home from the launcher or any other app, Back out of an app on a Roku TV, and turning the TV on. Roku keeps the launcher in memory, so it usually comes back a little over a second after the press. Roku Home can flash in between.
 
-- **To stay on Roku Home** for Settings or Search, press Home again within 10 seconds of the launcher appearing. Roku Home then stays, Settings included, until you open an app or turn the TV off.
+- **To stay on Roku Home** for Settings or Search, press Home four times in a row, each time as soon as the launcher is back. Roku Home then stays, Settings included, until you open an app or turn the TV off.
 - **It waits** while the screensaver is on screen, and while the TV is off.
 - **If the launcher doesn't open**, for example because it was deleted, the relay tries three times and then leaves Roku Home alone until you open an app.

@@ -864,12 +864,13 @@ def roku_screen(screen):
 class HomeWatch:
     """Decides when to open the launcher. Roku keeps the Home button to itself, so the relay can only follow it.
 
-    With always set, every arrival on Roku's home opens the launcher, unless Home is pressed again
-    within TWICE seconds of the launcher appearing: then Roku's home stays until something else is opened.
+    With always set, every arrival on Roku's home opens the launcher. Only PRESSES of Home in a row, each
+    within QUICK seconds of the launcher appearing, leave Roku's home up until something else is opened.
+    Fewer would be too easy to do by accident.
     Without it, only a TV that has just woken up to Roku's home gets the launcher.
     """
-    WAKE_WINDOW, STARTING, TWICE, SILENCE = 25, 4, 10, 30
-    TRIES = 3
+    WAKE_WINDOW, STARTING, QUICK, SILENCE = 25, 4, 4, 30
+    TRIES, PRESSES = 3, 4
 
     def __init__(self, always, now):
         self.always = always
@@ -879,6 +880,7 @@ class HomeWatch:
         self.opened_at = None     # when the relay asked for the launcher
         self.shown_at = None      # when it then appeared
         self.tries = 0            # requests since it last appeared
+        self.presses = 1          # of Home, in quick succession
         self.stay = False         # the person chose Roku's home
 
     def opened(self, now):
@@ -899,6 +901,7 @@ class HomeWatch:
         self.last_seen = now
         if mode in ASLEEP:
             self.woke, self.wake_until, self.stay, self.opened_at, self.shown_at, self.tries = True, None, False, None, None, 0
+            self.presses = 1
             return False
         if mode != "PowerOn":
             return False
@@ -917,6 +920,7 @@ class HomeWatch:
                 self.shown_at = now
             elif where not in ("roku", "dev"):
                 self.opened_at = self.shown_at = None
+                self.presses = 1
             if where != "roku":
                 self.stay = False
             return False
@@ -931,9 +935,11 @@ class HomeWatch:
                 print("The launcher didn't open; leaving Roku's home until another app opens", flush=True)
                 self.stay, self.opened_at = True, None
                 return False
-            if now - self.shown_at < self.TWICE:
-                self.stay, self.opened_at, self.shown_at = True, None, None
-                return False
+            else:
+                self.presses = self.presses + 1 if now - self.shown_at < self.QUICK else 1
+                if self.presses >= self.PRESSES:
+                    self.stay, self.opened_at, self.shown_at, self.presses = True, None, None, 1
+                    return False
         if not self.always and (self.wake_until is None or now >= self.wake_until):
             return False
         self.wake_until = None

@@ -353,6 +353,19 @@ class HomeWatchTests(unittest.TestCase):
         self.arrive_home()
         self.assertFalse(self.see("home"))   # still starting
         for _ in range(4):
+            self.assertFalse(self.see("launcher", after=0.5))
+
+    def leave_for_roku_home(self):
+        self.open_and_show()
+        for _ in range(2):
+            self.assertTrue(self.see("home"))
+            self.assertFalse(self.see("launcher"))
+        self.assertFalse(self.see("home"))   # the fourth
+
+    def test_pressing_home_again_keeps_opening_the_launcher(self):
+        self.open_and_show()
+        for wait in (2, 3, 8, 2, 3, 20, 5, 5, 5, 5, 5):   # never four quick ones in a row
+            self.assertTrue(self.see("home", after=wait), wait)
             self.assertFalse(self.see("launcher"))
 
     def test_home_from_the_launcher_opens_it_again(self):
@@ -366,9 +379,8 @@ class HomeWatchTests(unittest.TestCase):
         self.assertFalse(self.see("app"))
         self.assertTrue(self.see("between"))   # before Roku Home has even drawn
 
-    def test_home_twice_stays_on_roku_home_until_something_else_opens(self):
-        self.open_and_show()
-        self.assertFalse(self.see("home", after=4))
+    def test_four_quick_presses_stay_on_roku_home_until_something_else_opens(self):
+        self.leave_for_roku_home()
         for _ in range(30):
             self.assertFalse(self.see("home"))
         self.assertFalse(self.see("settings"))   # Roku's own screens keep the choice
@@ -377,8 +389,7 @@ class HomeWatchTests(unittest.TestCase):
         self.arrive_home()
 
     def test_opening_the_launcher_by_hand_ends_the_stay(self):
-        self.open_and_show()
-        self.assertFalse(self.see("home", after=2))
+        self.leave_for_roku_home()
         self.assertFalse(self.see("launcher", after=30))
         self.assertTrue(self.see("home", after=30))
 
@@ -394,8 +405,7 @@ class HomeWatchTests(unittest.TestCase):
         self.arrive_home()
 
     def test_turning_the_tv_off_forgets_the_stay(self):
-        self.open_and_show()
-        self.assertFalse(self.see("home", after=2))
+        self.leave_for_roku_home()
         self.assertFalse(self.see("home", mode="DisplayOff", after=60))
         self.arrive_home()
 
