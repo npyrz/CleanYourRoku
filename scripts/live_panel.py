@@ -983,7 +983,8 @@ def watch_home(tv, always, sleep=time.sleep, clock=time.monotonic):
                 mode = power()
                 # A second look, so a home screen passed on the way into an app doesn't count.
                 screen = ask("active-app") if mode == "PowerOn" else screen
-            pause = 0.1 if mode == "PowerOn" else 1
+            # Off but answering: still look often, because Roku's home is what it turns on to.
+            pause = 0.1 if mode == "PowerOn" else 1 if mode is None else 0.25
         if not watch.step(mode, screen, clock()):
             continue
         watch.opened(clock())
