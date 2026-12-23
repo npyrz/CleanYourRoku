@@ -133,6 +133,7 @@ Every secret and local address comes from environment variables. Copy `.env.exam
 | `ROKU_IP`, `LIVE_PANEL_HOST`, `LIVE_PANEL_PORT` | Your Roku's address, and the address and port the TV uses to reach the relay |
 | `LIVE_PANEL_BIND` | Optional. The address the relay listens on, if it isn't `LIVE_PANEL_HOST`. `0.0.0.0` also answers on Tailscale |
 | `ROKU_LAUNCH_ON_WAKE` | Optional. `1` [opens the launcher when the TV turns on](#open-cleanyourroku-when-the-tv-turns-on) |
+| `ROKU_LAUNCH_ON_HOME` | Optional. `1` [opens the launcher whenever Roku Home appears](#open-cleanyourroku-when-you-press-home), including when the TV turns on |
 | `AI_USAGE` | Set to `push` when another PC sends the AI numbers (below) |
 | `PANEL_TIMEZONE` | Time zone for times and "today". Overrides the configured location. Default `America/Chicago` |
 | `LIVE_PANEL_TOKEN` | 48 random hex characters; the Roku must send it to get any data |
@@ -203,3 +204,13 @@ The Polymarket card works with either Polymarket:
 Set `ROKU_LAUNCH_ON_WAKE=1` in the relay computer's `.env` and restart the relay. Keep that computer awake and allow [network control](faq.md#i-get-a-403-error) on the Roku.
 
 The relay checks the TV's power every two seconds. After standby or at least 30 seconds offline, it waits up to 25 seconds for Roku Home and opens the launcher once, so Roku Home may appear briefly. Going Home yourself leaves you there. A network outage can also trigger this if the TV reconnects on Home. To turn it off, remove the setting and restart the relay.
+
+## Open CleanYourRoku when you press Home
+
+Roku keeps the remote's Home button to itself: no app can change where it goes. The relay can follow it instead. Set `ROKU_LAUNCH_ON_HOME=1` in the relay computer's `.env` and restart the relay, with the same two conditions as above. It replaces `ROKU_LAUNCH_ON_WAKE`, so you don't need both.
+
+The relay checks the TV several times a second. Whenever Roku Home is on screen, it looks once more and opens the launcher. That covers Home from the launcher or any other app, Back out of an app on a Roku TV, and turning the TV on. Roku keeps the launcher in memory, so it usually comes back a little over a second after the press. Roku Home can flash in between.
+
+- **To stay on Roku Home** for Settings or Search, press Home four times in a row, each time as soon as the launcher is back. Roku Home then stays, Settings included, until you open an app or turn the TV off.
+- **It waits** while the screensaver is on screen, and while the TV is off.
+- **If the launcher doesn't open**, for example because it was deleted, the relay tries three times and then leaves Roku Home alone until you open an app.
